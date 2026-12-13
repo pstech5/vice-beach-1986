@@ -1,7 +1,31 @@
 const { app, BrowserWindow } = require("electron");
+const http = require("http");
+const fs = require("fs");
 const path = require("path");
 
-function createWindow() {
+// Ensure WebGL works across all Windows GPU drivers
+app.commandLine.appendSwitch("ignore-gpu-blocklist");
+
+let server = null;
+
+function startLocalServer() {
+  return new Promise((resolve, reject) => {
+    const htmlPath = path.join(__dirname, "../dist/index.html");
+    const html = fs.readFileSync(htmlPath);
+    server = http.createServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(html);
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve(addr.port);
+    });
+  });
+}
+
+async function createWindow() {
+  const port = await startLocalServer();
   const win = new BrowserWindow({
     width: 1280,
     height: 760,
@@ -18,7 +42,7 @@ function createWindow() {
 
   win.setMenuBarVisibility(false);
   win.maximize();
-  win.loadFile(path.join(__dirname, "../dist/index.html"));
+  await win.loadURL(`http://127.0.0.1:${port}/`);
 
   win.webContents.on("before-input-event", (event, input) => {
     if (input.type === "keyDown" && input.key === "F11") {
@@ -29,10 +53,17 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  createWindow();
+  void createWindow();
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) void createWindow();
   });
+});
+
+app.on("will-quit", () => {
+  if (server) {
+    server.close();
+    server = null;
+  }
 });
 
 app.on("window-all-closed", () => {

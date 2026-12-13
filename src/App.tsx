@@ -332,16 +332,22 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [cheatCode, setCheatCode] = useState("");
   const [cheatFeedback, setCheatFeedback] = useState("");
+  const [bootError, setBootError] = useState("");
 
   useEffect(() => {
-    const game = new Game(mountRef.current!, radarRef.current!, setHud);
-    game.hudPausedCb = setPaused;
-    gameRef.current = game;
-    (window as unknown as { __game: Game }).__game = game;
-    return () => {
-      game.dispose();
-      gameRef.current = null;
-    };
+    try {
+      const game = new Game(mountRef.current!, radarRef.current!, setHud);
+      game.hudPausedCb = setPaused;
+      gameRef.current = game;
+      (window as unknown as { __game: Game }).__game = game;
+      return () => {
+        game.dispose();
+        gameRef.current = null;
+      };
+    } catch (err) {
+      setBootError(err instanceof Error ? err.message : String(err));
+      return undefined;
+    }
   }, []);
 
   const start = () => {
@@ -393,6 +399,12 @@ export default function App() {
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-black select-none" style={{ fontFamily: "'Bowlby One', Impact, sans-serif" }}>
       <div ref={mountRef} className="absolute inset-0" />
+      {bootError && (
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#12062a] p-6 text-center text-white">
+          <div className="text-3xl text-[#ff3fa4]">GRAPHICS / WEBGL ERROR</div>
+          <div className="mt-2 max-w-lg font-sans text-sm text-white/80">{bootError}</div>
+        </div>
+      )}
 
       {/* Sniper Scope Overlay */}
       {started && !paused && !inShop && h?.scoped && (
