@@ -1,5 +1,7 @@
 node_modules/
 dist/
+release/
 *.log
 .DS_Store
 ViceBeach1986-Android.apk
+ViceBeach1986-PC.exe

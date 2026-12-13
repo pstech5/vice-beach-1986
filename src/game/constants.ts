@@ -78,8 +78,23 @@ export interface PropertyDef {
 
 export const PROPERTIES: PropertyDef[] = [
   { id: "hotel", name: "Ocean View Hotel", price: 1500, x: 252, z: 68 },
-  { id: "mansion", name: "Vercetti Mansion", price: 4000, x: -52, z: 188 },
+  { id: "mansion", name: "Vercetti Mansion", price: 4000, x: -12, z: 188 },
 ];
+
+export interface LandmarkSpot {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+}
+
+export const BARS: LandmarkSpot[] = [
+  { id: "malibu", name: "Malibu Club", x: 160, z: -53 },
+  { id: "sunsetbar", name: "Ocean Beach Bar", x: 240, z: 187 },
+];
+
+export const POLICE_STATION: LandmarkSpot = { id: "vcpd", name: "VCPD Police Station", x: 80, z: -133 };
+export const HOSPITAL: LandmarkSpot = { id: "hospital", name: "Ocean Beach Hospital", x: 160, z: 107 };
 
 export interface CheatInfo {
   code: string;
@@ -100,8 +115,16 @@ export const CHEAT_LIST: CheatInfo[] = [
   { code: "BIGBANG", num: "6666", desc: "Explode Nearby Vehicles" },
 ];
 
+export function isCanalWater(x: number, z: number) {
+  if (x < -106 || x > -54 || Math.abs(z) > 290) return false;
+  for (const r of ROADS) {
+    if (Math.abs(z - r) <= 10.5) return false; // on bridge road
+  }
+  return true;
+}
+
 export function isWater(x: number, z: number) {
-  return x > LAND_BOUNDS.maxX + 0.5 || x < LAND_BOUNDS.minX - 0.5 || z > LAND_BOUNDS.maxZ + 0.5 || z < LAND_BOUNDS.minZ - 0.5;
+  return x > LAND_BOUNDS.maxX + 0.5 || x < LAND_BOUNDS.minX - 0.5 || z > LAND_BOUNDS.maxZ + 0.5 || z < LAND_BOUNDS.minZ - 0.5 || isCanalWater(x, z);
 }
 
 export function blockCenter(i: number) {
@@ -116,9 +139,9 @@ export function isBlockArea(x: number, z: number) {
 }
 
 export function districtName(x: number, z: number) {
-  if (x > 432 || x < -342 || Math.abs(z) > 347) return "Vice Ocean";
+  if (x > 432 || x < -342 || Math.abs(z) > 347 || isCanalWater(x, z)) return "Vice Ocean";
   if (x > 200) return "Ocean Beach";
-  if (x < -130) return "Downtown";
+  if (x < -110) return "Downtown";
   if (z < -120) return "Palm Heights";
   if (z > 130) return "Coral Park";
   return "Sunset Strip";

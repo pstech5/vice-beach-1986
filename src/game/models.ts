@@ -108,6 +108,8 @@ const PED_GEO = {
   hairBack: shared(new THREE.SphereGeometry(0.148, 10, 8).scale(0.94, 0.9, 0.65)),
   capDome: shared(new THREE.SphereGeometry(0.156, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.95, 0.9, 1.02)),
   capBrim: shared(new THREE.CylinderGeometry(0.16, 0.16, 0.025, 12, 1, false, -Math.PI * 0.38, Math.PI * 0.76)),
+  collar: shared(new THREE.CylinderGeometry(0.12, 0.15, 0.06, 10).scale(1.1, 1, 0.8)),
+  eye: shared(new THREE.SphereGeometry(0.017, 6, 6)),
 };
 
 function buildWeaponMesh(id: WeaponId): THREE.Group {
@@ -214,9 +216,12 @@ export function buildPed(look: PedLook): PedModel {
   }
 
   // Head & Neck
+  part(PED_GEO.collar, mShirt, 0, 1.47, 0);
   part(PED_GEO.neck, mSkin, 0, 1.49, 0);
   part(PED_GEO.head, mSkin, 0, 1.65, 0);
   part(PED_GEO.nose, mSkin, 0, 1.64, 0.14);
+  part(PED_GEO.eye, lam("#141418"), -0.048, 1.67, 0.128);
+  part(PED_GEO.eye, lam("#141418"), 0.048, 1.67, 0.128);
   part(PED_GEO.ear, mSkin, -0.14, 1.65, 0);
   part(PED_GEO.ear, mSkin, 0.14, 1.65, 0);
   if (look.cap) {
@@ -331,7 +336,7 @@ function buildCar(spec: VehSpec, color: string): VehMesh {
   const { L, W, hb, hc } = spec;
   const g = 0.33;
   const paint = new THREE.MeshPhongMaterial({ color, shininess: 110, specular: "#aaaaaa" });
-  const glass = new THREE.MeshPhongMaterial({ color: "#13223b", shininess: 140, specular: "#ffffff" });
+  const glass = new THREE.MeshPhongMaterial({ color: "#13223b", shininess: 150, specular: "#ffffff", transparent: true, opacity: 0.78 });
   const dark = lam("#15151c");
   const chrome = pho("#d8dce6", 120, "#ffffff");
   const alloy = pho("#cfd4df", 110, "#ffffff");
@@ -383,8 +388,9 @@ function buildCar(spec: VehSpec, color: string): VehMesh {
     }
   }
 
-  // Cabin with tinted glass + A/B/C pillars + roof
+  // Cabin with tinted glass + interior silhouette + A/B/C pillars + roof
   const [cr0, cr1, cf1, cf0] = spec.cabin;
+  tilt.add(mesh(new THREE.BoxGeometry(W * 0.7, hc * 0.55, (cf0 - cr0) * L * 0.65), dark, 0, g + hb + hc * 0.28, ((cf0 + cr0) / 2) * L));
   const cab = extrudeProfile(
     [
       [cr0 * L, g + hb],
@@ -433,6 +439,7 @@ function buildCar(spec: VehSpec, color: string): VehMesh {
   tilt.add(mesh(new THREE.BoxGeometry(W * 0.48, 0.03, 0.07), chrome, 0, g + hb * 0.42, L / 2 + 0.02));
   if (spec.sport) {
     tilt.add(mesh(new THREE.BoxGeometry(W + 0.08, 0.05, 0.26), dark, 0, g + 0.05, L / 2 + 0.06));
+    tilt.add(mesh(new THREE.BoxGeometry(W * 0.34, 0.055, L * 0.22), dark, 0, g + hb * 0.92, L * 0.22));
   }
 
   // Rear bumper, diffuser, license plate & dual exhausts
@@ -473,6 +480,8 @@ function buildCar(spec: VehSpec, color: string): VehMesh {
         spin.add(sp);
       }
       pivot.add(spin);
+      const caliper = mesh(new THREE.BoxGeometry(0.08, 0.16, 0.14), lam("#c81e2b"), sx * -0.05, 0.04, -0.11);
+      pivot.add(caliper);
       tilt.add(pivot);
       spinners.push(spin);
       if (sz === 1) steerGroups.push(pivot);

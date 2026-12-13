@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CITY, MAP, MISSION_PADS, NR, P, PROPERTIES, ROADS, XL, ZL, mulberry32 } from "./constants";
+import { BARS, CITY, HOSPITAL, MAP, MISSION_PADS, NR, P, POLICE_STATION, PROPERTIES, ROADS, XL, ZL, mulberry32 } from "./constants";
 import * as TX from "./textures";
 
 export interface AABB {
@@ -442,21 +442,50 @@ export function buildWorld(scene: THREE.Scene): World {
   const grassTex = TX.makeGrassTexture();
   grassTex.repeat.set(6, 6);
   const grassMat = new THREE.MeshLambertMaterial({ map: grassTex });
-  const parks = new Set(["1,5", "3,1", "5,5", "2,3", "6,3", "0,0", "5,0"]);
+  const parks = new Set(["1,5", "3,1", "5,5", "6,3", "0,0", "5,0"]);
   const parkBlocks: [number, number][] = [];
   const spawnVeh = { sprayX: 0, sprayZ: 0, gunX: 0, gunZ: 0 };
-  let sprayBlock = "4,3";
-  let gunBlock = "5,3";
+  const sprayBlock = "4,3";
+  const gunBlock = "5,3";
+  const policeBlock = "4,1";
+  const malibuBlock = "5,2";
+  const hospitalBlock = "5,4";
+  const barBlock = "6,5";
+
+  // Vice Canal bridge railings across bx = 2 (x = -108 .. -52)
+  for (const rz of ROADS) {
+    for (const side of [-1, 1]) {
+      const bzPos = rz + side * 10.3;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(56, 1.0, 0.5), lambert("#b8b4c8"));
+      rail.position.set(-80, 0.5, bzPos);
+      rail.castShadow = true;
+      scene.add(rail);
+      grid.addAABB({ x0: -108, x1: -52, z0: bzPos - 0.3, z1: bzPos + 0.3, h: 1.2 });
+    }
+  }
 
   for (let bx = 0; bx < NR - 1; bx++)
     for (let bz = 0; bz < NR - 1; bz++) {
       const cx = (bx - 3) * P,
         cz = (bz - 3) * P;
+      const key = `${bx},${bz}`;
+      if (bx === 2) {
+        // Vice Waterway / Canal separating Downtown & Ocean Beach
+        const canalWater = new THREE.Mesh(new THREE.PlaneGeometry(54, 60).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#2b86ad" }));
+        canalWater.position.set(cx, 0.03, cz);
+        scene.add(canalWater);
+        for (const bank of [-1, 1]) {
+          const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 0.45, 60), lambert("#9490a4"));
+          wall.position.set(cx + bank * 28.5, 0.22, cz);
+          wall.receiveShadow = true;
+          scene.add(wall);
+        }
+        continue;
+      }
       const slab = new THREE.Mesh(slabGeo, slabMat);
       slab.position.set(cx, 0.1, cz);
       slab.receiveShadow = true;
       scene.add(slab);
-      const key = `${bx},${bz}`;
       // lamps around the block
       for (const t of [-15, 15]) {
         lampPos.push([cx + t, cz + 28.5, Math.PI / 2]);
@@ -563,6 +592,74 @@ export function buildWorld(scene: THREE.Scene): World {
         scene.add(sgnBack);
         spawnVeh.gunX = cx + 26.5;
         spawnVeh.gunZ = cz;
+      } else if (key === policeBlock) {
+        lots = [{ x: cx, z: cz - 14, w: 44, d: 18 }];
+        const px = cx,
+          pz = cz + 6;
+        const pm = wallMat("#d9e4f5");
+        const hq = new THREE.Mesh(boxGeo(34, 11, 20), [pm, pm, roofMat, roofMat, pm, pm]);
+        hq.position.set(px, G0 + 5.5, pz);
+        hq.castShadow = true;
+        scene.add(hq);
+        grid.addAABB({ x0: px - 17, x1: px + 17, z0: pz - 10, z1: pz + 10, h: G0 + 11 });
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(34.2, 1.4, 20.2), lambert("#1d3e7a"));
+        stripe.position.set(px, G0 + 2.4, pz);
+        scene.add(stripe);
+        const sgn = new THREE.Mesh(new THREE.PlaneGeometry(18, 4), new THREE.MeshBasicMaterial({ map: TX.makeNeonSign("VCPD POLICE", "#2ff3ff", "#0e1d42"), transparent: true }));
+        sgn.position.set(px, G0 + 9.2, pz + 10.15);
+        scene.add(sgn);
+        const beaconB = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 1.2), basic("#2060ff"));
+        beaconB.position.set(px - 2, G0 + 11.4, pz + 7);
+        const beaconR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 1.2), basic("#ff2040"));
+        beaconR.position.set(px + 2, G0 + 11.4, pz + 7);
+        scene.add(beaconB, beaconR);
+      } else if (key === malibuBlock) {
+        lots = [{ x: cx, z: cz - 15, w: 46, d: 16 }];
+        const mx = cx,
+          mz = cz + 7;
+        const mm = wallMat("#33184a");
+        const club = new THREE.Mesh(boxGeo(36, 10, 22), [mm, mm, roofMat, roofMat, mm, mm]);
+        club.position.set(mx, G0 + 5, mz);
+        club.castShadow = true;
+        scene.add(club);
+        grid.addAABB({ x0: mx - 18, x1: mx + 18, z0: mz - 11, z1: mz + 11, h: G0 + 10 });
+        const neonBand = new THREE.Mesh(new THREE.BoxGeometry(36.3, 0.6, 22.3), basic("#ff3fa4"));
+        neonBand.position.set(mx, G0 + 9.6, mz);
+        const sgn = new THREE.Mesh(new THREE.PlaneGeometry(18, 4.4), new THREE.MeshBasicMaterial({ map: TX.makeNeonSign("MALIBU CLUB", "#ff3fa4", "#1b0830"), transparent: true }));
+        sgn.position.set(mx, G0 + 7.2, mz + 11.15);
+        const carpet = new THREE.Mesh(new THREE.BoxGeometry(6, 0.06, 9), lambert("#b81840"));
+        carpet.position.set(mx, G0 + 0.04, mz + 15.5);
+        scene.add(neonBand, sgn, carpet);
+      } else if (key === hospitalBlock) {
+        lots = [{ x: cx, z: cz - 15, w: 46, d: 16 }];
+        const hx = cx,
+          hz = cz + 7;
+        const hm = wallMat("#f2f6fb");
+        const hosp = new THREE.Mesh(boxGeo(36, 12, 22), [hm, hm, roofMat, roofMat, hm, hm]);
+        hosp.position.set(hx, G0 + 6, hz);
+        hosp.castShadow = true;
+        scene.add(hosp);
+        grid.addAABB({ x0: hx - 18, x1: hx + 18, z0: hz - 11, z1: hz + 11, h: G0 + 12 });
+        const c1 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.2, 0.25), basic("#e8203a"));
+        c1.position.set(hx, G0 + 8.5, hz + 11.15);
+        const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 4.6, 0.25), basic("#e8203a"));
+        c2.position.set(hx, G0 + 8.5, hz + 11.15);
+        const sgn = new THREE.Mesh(new THREE.PlaneGeometry(16, 3.6), new THREE.MeshBasicMaterial({ map: TX.makeNeonSign("HOSPITAL", "#ff3a4a", "#ffffff"), transparent: true }));
+        sgn.position.set(hx, G0 + 4.4, hz + 11.15);
+        scene.add(c1, c2, sgn);
+      } else if (key === barBlock) {
+        lots = [{ x: cx, z: cz - 15, w: 46, d: 16 }];
+        const bxPos = cx,
+          bzPos = cz + 7;
+        const bm = wallMat("#4a2540");
+        const bar = new THREE.Mesh(boxGeo(32, 8, 20), [bm, bm, roofMat, roofMat, bm, bm]);
+        bar.position.set(bxPos, G0 + 4, bzPos);
+        bar.castShadow = true;
+        scene.add(bar);
+        grid.addAABB({ x0: bxPos - 16, x1: bxPos + 16, z0: bzPos - 10, z1: bzPos + 10, h: G0 + 8 });
+        const sgn = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), new THREE.MeshBasicMaterial({ map: TX.makeNeonSign("SUNSET BAR", "#ffe93d", "#2c0e28"), transparent: true }));
+        sgn.position.set(bxPos, G0 + 6.4, bzPos + 10.15);
+        scene.add(sgn);
       } else if (downtown) {
         if (rng() < 0.65) lots = [{ x: cx, z: cz, w: 46, d: 46 }];
         else if (rng() < 0.5) lots = [{ x: cx - 12.5, z: cz, w: 23, d: 48 }, { x: cx + 12.5, z: cz, w: 23, d: 48 }];
@@ -865,6 +962,28 @@ export function buildWorld(scene: THREE.Scene): World {
     scene.add(disc, ring, sp);
     floatIcons.push(sp);
   }
+  // Bar / Club markers + Police Station + Hospital floating icons
+  for (const bar of BARS) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(3.0, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#b57bff", transparent: true, opacity: 0.42, depthWrite: false }));
+    disc.position.set(bar.x, 0.25, bar.z);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.0, 28).rotateX(-Math.PI / 2), basic("#ff3fa4"));
+    ring.position.set(bar.x, 0.26, bar.z);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex("B", "#b57bff", "#fff"), transparent: true, depthWrite: false }));
+    sp.position.set(bar.x, 2.5, bar.z);
+    sp.scale.set(2.0, 2.0, 1);
+    scene.add(disc, ring, sp);
+    floatIcons.push(sp);
+  }
+  {
+    const spP = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex("P", "#2060ff", "#fff"), transparent: true, depthWrite: false }));
+    spP.position.set(POLICE_STATION.x, 2.5, POLICE_STATION.z);
+    spP.scale.set(2.0, 2.0, 1);
+    const spH = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex("+", "#ffffff", "#e8203a"), transparent: true, depthWrite: false }));
+    spH.position.set(HOSPITAL.x, 2.5, HOSPITAL.z);
+    spH.scale.set(2.0, 2.0, 1);
+    scene.add(spP, spH);
+    floatIcons.push(spP, spH);
+  }
 
   /* ---------- distant decorative cruise boats ---------- */
   const boats: THREE.Group[] = [];
@@ -890,7 +1009,7 @@ export function buildWorld(scene: THREE.Scene): World {
     boats.push(b);
   }
 
-  /* ---------- radar map ---------- */
+  /* ---------- radar map (Real GTA Vice City style) ---------- */
   const mapCanvas = document.createElement("canvas");
   mapCanvas.width = MAP.w;
   mapCanvas.height = MAP.h;
@@ -898,22 +1017,65 @@ export function buildWorld(scene: THREE.Scene): World {
     const g = mapCanvas.getContext("2d")!;
     const X = (x: number) => x - MAP.x0;
     const Z = (z: number) => z - MAP.z0;
-    g.fillStyle = "#3b9cc4";
+    // Ocean
+    g.fillStyle = "#2b7fa4";
     g.fillRect(0, 0, MAP.w, MAP.h);
-    g.fillStyle = "#e6d2a0";
+    // Landmass (Beach & City ground)
+    g.fillStyle = "#c9b38c";
     g.fillRect(X(-340), Z(-345), 770, 690);
-    g.fillStyle = "#f2b2cf";
+    // Sand shoreline
+    g.fillStyle = "#e8cb92";
+    g.fillRect(X(292), Z(-345), 138, 690);
+    // Vice River / Canal separating West Downtown & East Ocean Beach
+    g.fillStyle = "#2b7fa4";
+    g.fillRect(X(-106), Z(-290), 52, 580);
+    // City sidewalk blocks
+    g.fillStyle = "#5b556e";
+    for (let bx = 0; bx < NR - 1; bx++) {
+      if (bx === 2) continue; // canal column
+      for (let bz = 0; bz < NR - 1; bz++) {
+        g.fillRect(X((bx - 3) * P - 30), Z((bz - 3) * P - 30), 60, 60);
+      }
+    }
+    // Building footprint detail inside blocks
+    g.fillStyle = "#3f3952";
+    for (let bx = 0; bx < NR - 1; bx++) {
+      if (bx === 2) continue;
+      for (let bz = 0; bz < NR - 1; bz++) {
+        if (parks.has(`${bx},${bz}`)) continue;
+        g.fillRect(X((bx - 3) * P - 22), Z((bz - 3) * P - 22), 44, 44);
+      }
+    }
+    // Parks
+    g.fillStyle = "#4fa863";
+    parkBlocks.forEach(([cx, cz]) => g.fillRect(X(cx - 26), Z(cz - 26), 52, 52));
+    // Asphalt Roads & Bridges
+    g.fillStyle = "#262430";
     for (let i = 0; i < NR; i++) {
       g.fillRect(X(ROADS[i] - 10), Z(-290), 20, 580);
       g.fillRect(X(-290), Z(ROADS[i] - 10), 580, 20);
     }
-    g.fillStyle = "#a995c9";
-    for (let bx = 0; bx < NR - 1; bx++)
-      for (let bz = 0; bz < NR - 1; bz++) g.fillRect(X((bx - 3) * P - 30), Z((bz - 3) * P - 30), 60, 60);
-    g.fillStyle = "#6fbf73";
-    parkBlocks.forEach(([cx, cz]) => g.fillRect(X(cx - 26), Z(cz - 26), 52, 52));
-    g.fillStyle = "#e8bf8a";
-    g.fillRect(X(292), Z(-290), 14, 580);
+    // Yellow road center lines
+    g.strokeStyle = "#d9b44a";
+    g.lineWidth = 1.4;
+    g.setLineDash([8, 8]);
+    for (let i = 0; i < NR; i++) {
+      g.beginPath();
+      g.moveTo(X(ROADS[i]), Z(-288));
+      g.lineTo(X(ROADS[i]), Z(288));
+      g.stroke();
+      g.beginPath();
+      g.moveTo(X(-288), Z(ROADS[i]));
+      g.lineTo(X(288), Z(ROADS[i]));
+      g.stroke();
+    }
+    g.setLineDash([]);
+    // Bridge highlights over canal
+    g.fillStyle = "#7a768a";
+    for (let i = 0; i < NR; i++) {
+      g.fillRect(X(-108), Z(ROADS[i] - 11), 56, 2);
+      g.fillRect(X(-108), Z(ROADS[i] + 9), 56, 2);
+    }
   }
 
   // hearts / armor spots

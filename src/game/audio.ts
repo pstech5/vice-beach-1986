@@ -479,6 +479,25 @@ export class GameAudio {
     s.stop(t + 0.2);
   }
 
+  drink() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseHit(t, 0.18, 0.16, 2400, this.sfx);
+    [523, 784, 1046].forEach((f, i) => {
+      const o = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      o.type = "triangle";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + i * 0.06);
+      g.gain.exponentialRampToValueAtTime(0.14, t + i * 0.06 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.06 + 0.14);
+      o.connect(g);
+      g.connect(this.sfx);
+      o.start(t + i * 0.06);
+      o.stop(t + i * 0.06 + 0.16);
+    });
+  }
+
   cannonShot() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

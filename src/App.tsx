@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ControlMode, Game, HudState, detectAndroid } from "./game/engine";
-import { CHEAT_LIST, MAP, MISSION_PADS, PROPERTIES, WEAPONS, WEAPON_ORDER, WeaponId } from "./game/constants";
+import { BARS, CHEAT_LIST, HOSPITAL, MAP, MISSION_PADS, POLICE_STATION, PROPERTIES, WEAPONS, WEAPON_ORDER, WeaponId } from "./game/constants";
 import { AndroidControls } from "./components/AndroidControls";
 
 const outline: React.CSSProperties = {
@@ -246,6 +246,9 @@ function FullMapModal({ h, game, onClose }: { h: HudState; game: Game; onClose: 
 
     badge(40, 0, "#ffe93d", "#000", "", "car");
     badge(186.5, 0, "#ff3a4a", "#fff", "", "gun");
+    for (const bar of BARS) badge(bar.x, bar.z, "#b57bff", "#fff", "B", "text");
+    badge(POLICE_STATION.x, POLICE_STATION.z, "#2060ff", "#fff", "P", "text");
+    badge(HOSPITAL.x, HOSPITAL.z, "#ffffff", "#e8203a", "+", "text");
     badge(334, -210, "#304060", "#ffe93d", "H", "text");
     for (const pr of PROPERTIES) badge(pr.x, pr.z, h.ownedProps[pr.id] ? "#2ec95c" : "#7dff6b", "#000", "", "house");
     for (const mp of MISSION_PADS) badge(mp.x, mp.z, mp.color, "#000", mp.letter, "text");
@@ -287,7 +290,7 @@ function FullMapModal({ h, game, onClose }: { h: HudState; game: Game; onClose: 
               VICE BEACH MAP
             </div>
             <div className="font-sans text-xs text-white/75">
-              Click map to place Waypoint (X) · Yellow Car = Mod Garage · Red Gun = Ammu-Nation · C/R/V/S = Missions · House = Safehouse
+              Click map to set Waypoint (X) · Car = Garage · Gun = Ammu-Nation · B = Bars · P = Police · + = Hospital · C/R/V/S = Missions
             </div>
           </div>
           <div className="flex gap-2">
@@ -629,7 +632,7 @@ export default function App() {
               : "bottom-3 left-4 h-[200px] w-[200px]"
           }`}
         >
-          <canvas ref={radarRef} width={400} height={400} className="h-full w-full rounded-full shadow-[0_0_20px_rgba(255,63,164,0.5)]" />
+          <canvas ref={radarRef} width={400} height={400} className="h-full w-full rounded-md shadow-[0_0_20px_rgba(255,63,164,0.5)]" />
         </div>
       </div>
 

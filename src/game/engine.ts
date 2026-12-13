@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BOUNDS, MAP, MISSION_PADS, MissionKind, NR, P, PROPERTIES, PropertyDef, ROADS, WEAPONS, WEAPON_ORDER, WeaponId, XL, ZL, clamp, districtName, isWater, pick, rnd, wrapAngle } from "./constants";
+import { BARS, BOUNDS, HOSPITAL, MAP, MISSION_PADS, MissionKind, NR, P, POLICE_STATION, PROPERTIES, PropertyDef, ROADS, WEAPONS, WEAPON_ORDER, WeaponId, XL, ZL, clamp, districtName, isWater, pick, rnd, wrapAngle } from "./constants";
 import { buildWorld, World, AABB, Circle } from "./world";
 import { SPECS, VehSpec, VehMesh, buildVehicle, buildPed, makeRider, PedModel, PedLook } from "./models";
 import { GameAudio, STATIONS } from "./audio";
@@ -344,6 +344,7 @@ export class Game {
   private inGunShop = false;
   private inMissionPad = false;
   private inPropPad = false;
+  private barCd = 0;
   private pendingProp: PropertyDef | null = null;
   private shopMode: "" | "garage" | "gunshop" | "cheat" | "map" | "property" = "";
   private waypoint: { x: number; z: number } | null = null;
@@ -521,6 +522,9 @@ export class Game {
     this.spawnVehicle("boat", 480, 140, Math.PI, "#2ff3ff");
     // drivable Sparrow helicopter on Ocean Beach helipad
     this.spawnVehicle("heli", this.world.helipad.x, this.world.helipad.z, Math.PI / 2, "#2ff3ff");
+    // parked VCPD cruisers outside Police Station
+    this.spawnVehicle("cop", POLICE_STATION.x - 10, POLICE_STATION.z + 8, Math.PI / 2);
+    this.spawnVehicle("cop", POLICE_STATION.x + 10, POLICE_STATION.z + 8, -Math.PI / 2);
     // initial traffic & pedestrians (NO Tank spawned anywhere — Tank is Cheat-only!)
     for (let i = 0; i < 26; i++) this.spawnTraffic(true);
     for (let i = 0; i < 55; i++) this.spawnWalker(true);
@@ -4186,20 +4190,50 @@ export class Game {
   /* radar & hud                                                         */
   /* ------------------------------------------------------------------ */
 
+  private updateLandmarks(dt: number) {
+    if (this.barCd > 0) this.barCd -= dt;
+    const pl = this.player;
+    if (pl.inVeh || pl.dead) return;
+    if (this.barCd <= 0) {
+      for (const bar of BARS) {
+        if (Math.hypot(pl.x - bar.x, pl.z - bar.z) < 3.4) {
+          this.barCd = 4;
+          if (pl.hp >= 100) {
+            this.say(`${bar.name}: Full health! Enjoy the neon vibes.`, 2.5);
+          } else if (pl.money >= 25) {
+            pl.money -= 25;
+            pl.hp = Math.min(100, pl.hp + 35);
+            this.audio.drink();
+            this.say(`${bar.name}: Vice Cocktail +35 HP (-$25)`, 3);
+          } else {
+            this.say(`${bar.name}: Drinks cost $25!`, 2.5);
+          }
+          break;
+        }
+      }
+      if (Math.hypot(pl.x - HOSPITAL.x, pl.z - HOSPITAL.z) < 3.6 && pl.hp < 100) {
+        this.barCd = 5;
+        pl.hp = 100;
+        this.audio.pickup();
+        this.say(`${HOSPITAL.name}: Health fully restored!`, 3);
+      }
+    }
+  }
+
   private drawRadar() {
     const g = this.rctx;
     const S = this.radar.width;
     const R = S / 2;
     const pl = this.player;
-    const zoom = pl.inVeh ? S / 330 : S / 240;
+    const zoom = pl.inVeh ? S / 340 : S / 245;
     const yaw = this.camYaw;
     const theta = -Math.PI + yaw;
     g.clearRect(0, 0, S, S);
     g.save();
     g.beginPath();
-    g.arc(R, R, R - 4, 0, Math.PI * 2);
+    g.rect(4, 4, S - 8, S - 8);
     g.clip();
-    g.fillStyle = "#3b9cc4";
+    g.fillStyle = "#2b7fa4";
     g.fillRect(0, 0, S, S);
     g.translate(R, R);
     g.rotate(theta);
@@ -4210,18 +4244,19 @@ export class Game {
 
     const cos = Math.cos(theta),
       sin = Math.sin(theta);
+    const lim = R - 18;
     const toScreen = (x: number, z: number, clampEdge: boolean): [number, number, boolean] => {
       const dx = (x - pl.x) * zoom,
         dz = (z - pl.z) * zoom;
       let sx = dx * cos - dz * sin,
         sy = dx * sin + dz * cos;
-      const l = Math.hypot(sx, sy);
-      const lim = R - 14;
+      const m = Math.max(Math.abs(sx), Math.abs(sy));
       let edge = false;
-      if (l > lim) {
+      if (m > lim) {
         if (!clampEdge) return [0, 0, true];
-        sx = (sx / l) * lim;
-        sy = (sy / l) * lim;
+        const k = lim / m;
+        sx *= k;
+        sy *= k;
         edge = true;
       }
       return [R + sx, R + sy, edge];
@@ -4283,9 +4318,12 @@ export class Game {
       g.restore();
     };
 
-    // Mod Garage (Car Icon), Ammu-Nation (Gun Icon), Helipad, Safehouses
+    // Mod Garage (Car Icon), Ammu-Nation (Gun Icon), Bars (B), Police (P), Hospital (+), Helipad (H), Safehouses
     drawBadge(this.world.payNSpray.x, this.world.payNSpray.z, "#ffe93d", "#000", "", "car");
     drawBadge(this.world.gunShop.x, this.world.gunShop.z, "#ff3a4a", "#fff", "", "gun");
+    for (const bar of BARS) drawBadge(bar.x, bar.z, "#b57bff", "#fff", "B", "text");
+    drawBadge(POLICE_STATION.x, POLICE_STATION.z, "#2060ff", "#fff", "P", "text");
+    drawBadge(HOSPITAL.x, HOSPITAL.z, "#ffffff", "#e8203a", "+", "text");
     drawBadge(this.world.helipad.x, this.world.helipad.z, "#304060", "#ffe93d", "H", "text");
     for (const pr of PROPERTIES) {
       drawBadge(pr.x, pr.z, pl.ownedProps[pr.id] ? "#2ec95c" : "#7dff6b", "#000", "", "house");
@@ -4334,17 +4372,13 @@ export class Game {
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText("N", nx, ny + 1);
-    // ring
-    g.beginPath();
-    g.arc(R, R, R - 3, 0, Math.PI * 2);
-    g.lineWidth = 6;
+    // crisp square GTA border
+    g.lineWidth = 8;
     g.strokeStyle = "#111";
-    g.stroke();
-    g.beginPath();
-    g.arc(R, R, R - 7, 0, Math.PI * 2);
-    g.lineWidth = 2;
+    g.strokeRect(4, 4, S - 8, S - 8);
+    g.lineWidth = 3;
     g.strokeStyle = "#ff3fa4";
-    g.stroke();
+    g.strokeRect(8, 8, S - 16, S - 16);
   }
 
   private emitHud() {
@@ -4521,6 +4555,7 @@ export class Game {
       this.updateSpray();
       this.updateGunShop();
       this.updateProperties();
+      this.updateLandmarks(frameDt);
       this.manage(frameDt);
     }
   }
