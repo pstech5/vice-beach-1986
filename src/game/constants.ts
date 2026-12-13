@@ -1,0 +1,145 @@
+export const P = 80; // road pitch
+export const ROAD_HALF = 10;
+export const NR = 8; // number of roads in each direction
+export const ROADS: number[] = Array.from({ length: NR }, (_, i) => (i - 3.5) * P);
+export const SIDE = 12; // sidewalk center line offset from road center
+export const XL: number[] = [];
+export const ZL: number[] = [];
+ROADS.forEach((r) => {
+  XL.push(r - SIDE, r + SIDE);
+  ZL.push(r - SIDE, r + SIDE);
+});
+export const CITY = 290;
+export const SHORE_X = 430;
+export const LAND_BOUNDS = { minX: -340, maxX: 430, minZ: -345, maxZ: 345 };
+export const BOUNDS = { minX: -365, maxX: 680, minZ: -365, maxZ: 365 };
+export const MAP = { x0: -345, z0: -345, w: 775, h: 690 };
+
+export type WeaponId = "pistol" | "smg" | "ak47" | "sniper" | "rpg" | "katana" | "grenade";
+
+export interface WeaponSpec {
+  id: WeaponId;
+  slot: number;
+  name: string;
+  short: string;
+  damage: number;
+  cd: number;
+  range: number;
+  spread: number;
+  zoomFov: number;
+  auto: boolean;
+  startAmmo: number;
+  pickupAmmo: number;
+  price: number;
+  ammoPrice: number;
+  scoped?: boolean;
+  explosive?: boolean;
+  melee?: boolean;
+  thrown?: boolean;
+}
+
+export const WEAPON_ORDER: WeaponId[] = ["pistol", "smg", "ak47", "sniper", "rpg", "katana", "grenade"];
+
+export const WEAPONS: Record<WeaponId, WeaponSpec> = {
+  pistol: { id: "pistol", slot: 1, name: "9mm Pistol", short: "PISTOL", damage: 36, cd: 0.24, range: 80, spread: 0.008, zoomFov: 44, auto: false, startAmmo: 150, pickupAmmo: 45, price: 0, ammoPrice: 30 },
+  smg: { id: "smg", slot: 2, name: "MP5 SMG", short: "SMG", damage: 22, cd: 0.085, range: 70, spread: 0.028, zoomFov: 42, auto: true, startAmmo: 240, pickupAmmo: 90, price: 300, ammoPrice: 50 },
+  ak47: { id: "ak47", slot: 3, name: "AK-47", short: "AK-47", damage: 35, cd: 0.115, range: 105, spread: 0.015, zoomFov: 36, auto: true, startAmmo: 180, pickupAmmo: 60, price: 600, ammoPrice: 75 },
+  sniper: { id: "sniper", slot: 4, name: "Sniper Rifle", short: "SNIPER", damage: 140, cd: 0.9, range: 260, spread: 0.0004, zoomFov: 16, auto: false, startAmmo: 25, pickupAmmo: 10, price: 950, ammoPrice: 120, scoped: true },
+  rpg: { id: "rpg", slot: 5, name: "RPG-7", short: "RPG", damage: 160, cd: 1.2, range: 170, spread: 0.003, zoomFov: 40, auto: false, startAmmo: 8, pickupAmmo: 4, price: 1400, ammoPrice: 200, explosive: true },
+  katana: { id: "katana", slot: 6, name: "Katana", short: "KATANA", damage: 85, cd: 0.42, range: 2.8, spread: 0, zoomFov: 52, auto: false, startAmmo: 1, pickupAmmo: 1, price: 250, ammoPrice: 0, melee: true },
+  grenade: { id: "grenade", slot: 7, name: "Grenades", short: "GRENADE", damage: 150, cd: 0.65, range: 35, spread: 0, zoomFov: 48, auto: false, startAmmo: 6, pickupAmmo: 4, price: 400, ammoPrice: 150, thrown: true },
+};
+
+export type MissionKind = "courier" | "checkpoints" | "hit" | "steal";
+
+export interface MissionPad {
+  kind: MissionKind;
+  letter: string;
+  title: string;
+  color: string;
+  x: number;
+  z: number;
+}
+
+export const MISSION_PADS: MissionPad[] = [
+  { kind: "courier", letter: "C", title: "Courier Run", color: "#ff3fa4", x: 252, z: -26 },
+  { kind: "checkpoints", letter: "R", title: "Vice Street Race", color: "#2ff3ff", x: 188, z: 120 },
+  { kind: "hit", letter: "V", title: "Vercetti Hit Contract", color: "#ff3a4a", x: 28, z: -120 },
+  { kind: "steal", letter: "S", title: "Sunshine Autos Import", color: "#ffe93d", x: -132, z: 40 },
+];
+
+export interface PropertyDef {
+  id: string;
+  name: string;
+  price: number;
+  x: number;
+  z: number;
+}
+
+export const PROPERTIES: PropertyDef[] = [
+  { id: "hotel", name: "Ocean View Hotel", price: 1500, x: 252, z: 68 },
+  { id: "mansion", name: "Vercetti Mansion", price: 4000, x: -52, z: 188 },
+];
+
+export interface CheatInfo {
+  code: string;
+  num: string;
+  desc: string;
+}
+
+export const CHEAT_LIST: CheatInfo[] = [
+  { code: "ASPIRINE", num: "1111", desc: "Full Health + Repair Current Vehicle" },
+  { code: "PRECIOUSPROTECTION", num: "2222", desc: "Full Body Armor (100)" },
+  { code: "PROFESSIONALTOOLS", num: "3333", desc: "Unlock All Guns + Max Ammo" },
+  { code: "HESOYAM", num: "4444", desc: "+$10,000 Cash + Full Health/Armor" },
+  { code: "LEAVEMEALONE", num: "0000", desc: "Clear Police Wanted Level" },
+  { code: "YOUWONTTAKEMEALIVE", num: "5555", desc: "+2 Police Wanted Stars" },
+  { code: "PANZER", num: "9999", desc: "Spawn Rhino Tank" },
+  { code: "COMEFLYWITHME", num: "7777", desc: "Spawn Sparrow Helicopter" },
+  { code: "SPEEDFREAK", num: "8888", desc: "Install Nitro Boost on Current Ride" },
+  { code: "BIGBANG", num: "6666", desc: "Explode Nearby Vehicles" },
+];
+
+export function isWater(x: number, z: number) {
+  return x > LAND_BOUNDS.maxX + 0.5 || x < LAND_BOUNDS.minX - 0.5 || z > LAND_BOUNDS.maxZ + 0.5 || z < LAND_BOUNDS.minZ - 0.5;
+}
+
+export function blockCenter(i: number) {
+  return (i - 3) * P;
+}
+
+export function isBlockArea(x: number, z: number) {
+  if (Math.abs(x) > CITY || Math.abs(z) > CITY) return false;
+  const lx = (((x + 290) % P) + P) % P;
+  const lz = (((z + 290) % P) + P) % P;
+  return lx >= 20 && lz >= 20;
+}
+
+export function districtName(x: number, z: number) {
+  if (x > 432 || x < -342 || Math.abs(z) > 347) return "Vice Ocean";
+  if (x > 200) return "Ocean Beach";
+  if (x < -130) return "Downtown";
+  if (z < -120) return "Palm Heights";
+  if (z > 130) return "Coral Park";
+  return "Sunset Strip";
+}
+
+export function mulberry32(a: number) {
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function wrapAngle(a: number) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+export const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+export const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
