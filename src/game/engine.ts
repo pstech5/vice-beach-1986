@@ -523,8 +523,8 @@ export class Game {
     // drivable Sparrow helicopter on Ocean Beach helipad
     this.spawnVehicle("heli", this.world.helipad.x, this.world.helipad.z, Math.PI / 2, "#2ff3ff");
     // parked VCPD cruisers outside Police Station
-    this.spawnVehicle("cop", POLICE_STATION.x - 10, POLICE_STATION.z + 8, Math.PI / 2);
-    this.spawnVehicle("cop", POLICE_STATION.x + 10, POLICE_STATION.z + 8, -Math.PI / 2);
+    this.spawnVehicle("police", POLICE_STATION.x - 10, POLICE_STATION.z + 8, Math.PI / 2);
+    this.spawnVehicle("police", POLICE_STATION.x + 10, POLICE_STATION.z + 8, -Math.PI / 2);
     // initial traffic & pedestrians (NO Tank spawned anywhere — Tank is Cheat-only!)
     for (let i = 0; i < 26; i++) this.spawnTraffic(true);
     for (let i = 0; i < 55; i++) this.spawnWalker(true);
