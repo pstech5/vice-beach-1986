@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ControlMode, Game, HudState, detectAndroid } from "./game/engine";
-import { BARS, CHEAT_LIST, HOSPITAL, MAP, MISSION_PADS, POLICE_STATION, PROPERTIES, WEAPONS, WEAPON_ORDER, WeaponId } from "./game/constants";
+import { ActionKey, BARS, CHEAT_LIST, DEFAULT_SETTINGS, HOSPITAL, MAP, MISSION_PADS, POLICE_STATION, PROPERTIES, WEAPONS, WEAPON_ORDER, WeaponId } from "./game/constants";
 import { AndroidControls } from "./components/AndroidControls";
 
 const outline: React.CSSProperties = {
@@ -322,6 +322,25 @@ function FullMapModal({ h, game, onClose }: { h: HudState; game: Game; onClose: 
   );
 }
 
+const KEY_LABELS: [ActionKey, string][] = [
+  ["forward", "Move Forward / Gas"],
+  ["backward", "Move Backward / Brake"],
+  ["left", "Steer / Strafe Left"],
+  ["right", "Steer / Strafe Right"],
+  ["jump", "Jump / Handbrake / Heli Up"],
+  ["sprint", "Sprint / Nitro / Heli Down"],
+  ["vehicle", "Enter / Exit Vehicle"],
+  ["horn", "Vehicle Horn"],
+  ["radio", "Switch Radio Station"],
+  ["fireKey", "Fire Weapon (Keyboard)"],
+  ["cheats", "Open Cheat Terminal"],
+  ["map", "Open Full Map"],
+];
+
+function prettyKey(code: string) {
+  return code.replace(/^Key/, "").replace(/^Digit/, "").replace("ShiftLeft", "L-SHIFT").replace("Space", "SPACE");
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
   const radarRef = useRef<HTMLCanvasElement>(null);
@@ -330,6 +349,10 @@ export default function App() {
   const [hud, setHud] = useState<HudState | null>(null);
   const [started, setStarted] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [pauseTab, setPauseTab] = useState<"main" | "settings">("main");
+  const [settingsTab, setSettingsTab] = useState<"graphics" | "audio" | "controls">("graphics");
+  const [rebindingKey, setRebindingKey] = useState<ActionKey | null>(null);
+  const [saveToast, setSaveToast] = useState("");
   const [cheatCode, setCheatCode] = useState("");
   const [cheatFeedback, setCheatFeedback] = useState("");
   const [bootError, setBootError] = useState("");
@@ -367,6 +390,33 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [started]);
+
+  useEffect(() => {
+    if (!paused) {
+      setPauseTab("main");
+      setRebindingKey(null);
+      setSaveToast("");
+    }
+  }, [paused]);
+
+  useEffect(() => {
+    if (!rebindingKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape") {
+        setRebindingKey(null);
+        return;
+      }
+      const cur = gameRef.current;
+      if (cur && hud) {
+        cur.updateSettings({ keybinds: { ...hud.settings.keybinds, [rebindingKey]: e.code } });
+      }
+      setRebindingKey(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [rebindingKey, hud]);
 
   useEffect(() => {
     if (hud?.shopMode === "cheat") {
@@ -488,29 +538,31 @@ export default function App() {
                 </div>
               </div>
               {/* Weapon slots 1-7 */}
-              <div className={`flex max-w-[360px] flex-wrap justify-end gap-1 ${h.androidMode && started && !paused && !inShop ? "pointer-events-auto" : ""}`}>
-                {WEAPON_ORDER.map((id) => {
-                  const sp = WEAPONS[id];
-                  const active = h.weapon === id;
-                  const owned = h.ownedWeapons[id];
-                  return (
-                    <button
-                      type="button"
-                      key={id}
-                      onClick={() => owned && g?.selectWeapon(id)}
-                      className={`rounded-sm border px-1.5 py-0.5 font-sans text-[10px] font-bold tracking-wide ${
-                        active
-                          ? "border-[#ff3fa4] bg-[#ff3fa4] text-black"
-                          : owned
-                            ? "border-white/30 bg-black/60 text-white/85"
-                            : "border-white/10 bg-black/40 text-white/30 line-through"
-                      }`}
-                    >
-                      {sp.slot}:{sp.short}
-                    </button>
-                  );
-                })}
-              </div>
+              {(h.settings?.hudMode ?? "full") === "full" && (
+                <div className={`flex max-w-[360px] flex-wrap justify-end gap-1 ${h.androidMode && started && !paused && !inShop ? "pointer-events-auto" : ""}`}>
+                  {WEAPON_ORDER.map((id) => {
+                    const sp = WEAPONS[id];
+                    const active = h.weapon === id;
+                    const owned = h.ownedWeapons[id];
+                    return (
+                      <button
+                        type="button"
+                        key={id}
+                        onClick={() => owned && g?.selectWeapon(id)}
+                        className={`rounded-sm border px-1.5 py-0.5 font-sans text-[10px] font-bold tracking-wide ${
+                          active
+                            ? "border-[#ff3fa4] bg-[#ff3fa4] text-black"
+                            : owned
+                              ? "border-white/30 bg-black/60 text-white/85"
+                              : "border-white/10 bg-black/40 text-white/30 line-through"
+                        }`}
+                      >
+                        {sp.slot}:{sp.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div className="text-5xl tracking-wide" style={{ ...outline, color: "#8ee05a" }}>
                 ${h.money.toLocaleString()}
               </div>
@@ -644,7 +696,14 @@ export default function App() {
               : "bottom-3 left-4 h-[200px] w-[200px]"
           }`}
         >
-          <canvas ref={radarRef} width={400} height={400} className="h-full w-full rounded-md shadow-[0_0_20px_rgba(255,63,164,0.5)]" />
+          <canvas
+            ref={radarRef}
+            width={400}
+            height={400}
+            className={`h-full w-full shadow-[0_0_20px_rgba(255,63,164,0.5)] ${
+              h?.settings?.minimapShape === "round" ? "rounded-full" : "rounded-md"
+            }`}
+          />
         </div>
       </div>
 
@@ -997,40 +1056,341 @@ export default function App() {
         </div>
       )}
 
-      {/* Pause & Settings */}
+      {/* GTA Vice City Pause & Settings Menu */}
       {paused && !inShop && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-[#12062a]/85 px-4 py-6 backdrop-blur-sm sm:gap-6">
-          <div className="neon-title text-5xl sm:text-7xl" style={{ fontFamily: "Monoton, Impact, sans-serif" }}>
-            PAUSED
-          </div>
-          <PlatformSelector
-            mode={h?.controlMode ?? "auto"}
-            androidActive={isAndroid}
-            onChange={(m) => g?.setControlMode(m)}
-          />
-          <div className="grid max-w-[94vw] grid-cols-1 gap-y-1 font-sans text-xs sm:grid-cols-2 sm:gap-x-8 sm:text-sm">
-            {ctrlList.map(([k, d]) => (
-              <div key={k} className="flex items-center gap-3">
-                <span className="min-w-[120px] rounded bg-[#ff3fa4] px-2 py-0.5 text-center text-[11px] font-bold text-black sm:min-w-[140px] sm:text-xs">{k}</span>
-                <span className="text-white/90">{d}</span>
+        <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#100424]/88 px-4 py-6 backdrop-blur-sm">
+          {pauseTab === "main" ? (
+            <div className="flex w-[min(860px,96vw)] flex-col items-center gap-5">
+              <div className="neon-title text-5xl sm:text-7xl" style={{ fontFamily: "Monoton, Impact, sans-serif" }}>
+                PAUSED
               </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap justify-center gap-3 sm:gap-4">
-            <button onClick={resume} className="rounded border-2 border-[#2ff3ff] bg-black/50 px-8 py-3 text-xl text-[#2ff3ff] hover:bg-[#2ff3ff] hover:text-black sm:text-2xl" style={{ pointerEvents: "auto" }}>
-              RESUME
-            </button>
-            <button
-              onClick={() => {
-                g?.resetSave();
-                resume();
-              }}
-              className="rounded border-2 border-[#ff3a4a] bg-black/50 px-6 py-3 text-base text-[#ff3a4a] hover:bg-[#ff3a4a] hover:text-black sm:text-lg"
-              style={{ pointerEvents: "auto" }}
-            >
-              RESET SAVE
-            </button>
-          </div>
+              {saveToast && (
+                <div className="rounded border border-[#8ee05a] bg-[#102616] px-4 py-1.5 font-sans text-xs font-extrabold text-[#8ee05a]">
+                  {saveToast}
+                </div>
+              )}
+              <div className="grid w-full grid-cols-1 gap-4 md:grid-cols-[260px_1fr]">
+                {/* Left Vice City Menu List */}
+                <div className="flex flex-col gap-2 rounded-lg border-2 border-[#ff3fa4]/70 bg-black/65 p-3 font-sans">
+                  <button
+                    onClick={resume}
+                    className="rounded border-2 border-[#2ff3ff] bg-[#2ff3ff]/15 px-4 py-2.5 text-left text-sm font-extrabold tracking-wider text-[#2ff3ff] hover:bg-[#2ff3ff] hover:text-black"
+                  >
+                    ▶ RESUME
+                  </button>
+                  <button
+                    onClick={() => {
+                      g?.startNewGame();
+                      setPaused(false);
+                    }}
+                    className="rounded border border-white/25 bg-black/50 px-4 py-2.5 text-left text-sm font-bold tracking-wider text-white hover:border-[#ffe93d] hover:text-[#ffe93d]"
+                  >
+                    ★ START NEW GAME
+                  </button>
+                  <button
+                    onClick={() => {
+                      g?.saveGame();
+                      setSaveToast("GAME SAVED SUCCESSFULLY!");
+                    }}
+                    className="rounded border border-white/25 bg-black/50 px-4 py-2.5 text-left text-sm font-bold tracking-wider text-[#8ee05a] hover:border-[#8ee05a]"
+                  >
+                    💾 SAVE GAME
+                  </button>
+                  <button
+                    onClick={() => g?.openMapFromMenu()}
+                    className="rounded border border-white/25 bg-black/50 px-4 py-2.5 text-left text-sm font-bold tracking-wider text-white hover:border-[#2ff3ff] hover:text-[#2ff3ff]"
+                  >
+                    🗺 MAP
+                  </button>
+                  <button
+                    onClick={() => setPauseTab("settings")}
+                    className="rounded border-2 border-[#ff3fa4]/80 bg-[#ff3fa4]/15 px-4 py-2.5 text-left text-sm font-extrabold tracking-wider text-[#ff5fb0] hover:bg-[#ff3fa4] hover:text-black"
+                  >
+                    ⚙ SETTINGS
+                  </button>
+                  <button
+                    onClick={() => {
+                      g?.resetSave();
+                      setSaveToast("SAVED DATA CLEARED!");
+                    }}
+                    className="rounded border border-[#ff3a4a]/60 bg-black/50 px-4 py-2 text-left text-xs font-bold tracking-wider text-[#ff5a68] hover:bg-[#ff3a4a] hover:text-black"
+                  >
+                    🗑 RESET SAVE DATA
+                  </button>
+                </div>
+
+                {/* Right Controls Quick Reference */}
+                <div className="flex flex-col justify-between gap-3 rounded-lg border border-white/20 bg-black/55 p-4 font-sans">
+                  <div>
+                    <div className="mb-2 text-xs font-extrabold tracking-widest text-[#ffe93d]">
+                      ACTIVE CONTROLS ({isAndroid ? "ANDROID TOUCH" : "PC KEYBOARD & MOUSE"})
+                    </div>
+                    <div className="grid grid-cols-1 gap-y-1.5 text-xs sm:grid-cols-2 sm:gap-x-4">
+                      {ctrlList.map(([k, d]) => (
+                        <div key={k} className="flex items-center gap-2">
+                          <span className="min-w-[105px] rounded bg-[#ff3fa4] px-1.5 py-0.5 text-center text-[10px] font-bold text-black">{k}</span>
+                          <span className="text-white/85">{d}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-[#7ff4ff]/80">
+                    Tip: Open <b>SETTINGS</b> to configure Graphics, Resolution, Audio Volumes, HUD, and Key Mapping.
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* SETTINGS SUBMENU */
+            <div className="flex w-[min(780px,96vw)] flex-col gap-4 rounded-lg border-2 border-[#2ff3ff] bg-[#14072b]/95 p-5 font-sans text-white shadow-[0_0_45px_rgba(47,243,255,0.3)]">
+              <div className="flex items-center justify-between border-b border-white/15 pb-3">
+                <div className="text-3xl text-[#2ff3ff]" style={{ ...outline, fontFamily: "'Bowlby One', Impact, sans-serif" }}>
+                  SETTINGS
+                </div>
+                <button
+                  onClick={() => setPauseTab("main")}
+                  className="rounded border-2 border-[#ff3fa4] bg-black/50 px-4 py-1.5 text-xs font-extrabold text-[#ff5fb0] hover:bg-[#ff3fa4] hover:text-black"
+                >
+                  ← BACK TO MENU
+                </button>
+              </div>
+
+              {/* Submenu Tabs */}
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["graphics", "DISPLAY & GRAPHICS"],
+                    ["audio", "AUDIO & RADIO"],
+                    ["controls", "CONTROLS & KEY MAPPING"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setSettingsTab(id)}
+                    className={`rounded-md border-2 px-4 py-2 text-xs font-extrabold tracking-wider ${
+                      settingsTab === id
+                        ? "border-[#ffe93d] bg-[#ffe93d] text-black"
+                        : "border-white/25 bg-black/50 text-white/80 hover:border-[#2ff3ff]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* GRAPHICS TAB */}
+              {settingsTab === "graphics" && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {(() => {
+                    const st = h?.settings ?? DEFAULT_SETTINGS;
+                    return (
+                      <>
+                        <div className="rounded border border-white/15 bg-black/45 p-3">
+                          <div className="mb-2 text-xs font-bold text-[#7ff4ff]">RESOLUTION PRESET</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              ["Native", 1],
+                              ["1920x1080", 1],
+                              ["1600x900", 0.85],
+                              ["1280x720", 0.65],
+                              ["800x600", 0.5],
+                            ].map(([label, sc]) => (
+                              <button
+                                key={String(label)}
+                                onClick={() => g?.updateSettings({ resPreset: String(label), resScale: Number(sc) })}
+                                className={`rounded border px-2.5 py-1 text-xs font-bold ${
+                                  st.resPreset === label ? "border-[#ffe93d] bg-[#ffe93d] text-black" : "border-white/20 bg-black/50 text-white/80"
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="rounded border border-white/15 bg-black/45 p-3">
+                          <div className="mb-2 text-xs font-bold text-[#7ff4ff]">RENDER QUALITY SCALE</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              ["50% (Fast)", 0.5],
+                              ["65%", 0.65],
+                              ["85%", 0.85],
+                              ["100% (Crisp)", 1],
+                            ].map(([label, val]) => (
+                              <button
+                                key={String(label)}
+                                onClick={() => g?.updateSettings({ resScale: Number(val) })}
+                                className={`rounded border px-2.5 py-1 text-xs font-bold ${
+                                  st.resScale === val ? "border-[#2ff3ff] bg-[#2ff3ff] text-black" : "border-white/20 bg-black/50 text-white/80"
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="rounded border border-white/15 bg-black/45 p-3">
+                          <div className="mb-2 text-xs font-bold text-[#7ff4ff]">DRAW DISTANCE</div>
+                          <div className="flex gap-2">
+                            {(["low", "medium", "high"] as const).map((dd) => (
+                              <button
+                                key={dd}
+                                onClick={() => g?.updateSettings({ drawDistance: dd })}
+                                className={`flex-1 rounded border py-1.5 text-xs font-bold uppercase ${
+                                  st.drawDistance === dd ? "border-[#ff3fa4] bg-[#ff3fa4] text-black" : "border-white/20 bg-black/50 text-white/80"
+                                }`}
+                              >
+                                {dd}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="rounded border border-white/15 bg-black/45 p-3">
+                          <div className="mb-2 text-xs font-bold text-[#7ff4ff]">SHADOWS &amp; HUD</div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              onClick={() => g?.updateSettings({ shadows: !st.shadows })}
+                              className={`rounded border px-3 py-1.5 text-xs font-bold ${
+                                st.shadows ? "border-[#8ee05a] bg-[#8ee05a] text-black" : "border-white/25 bg-black/50 text-white/75"
+                              }`}
+                            >
+                              SHADOWS: {st.shadows ? "ON" : "OFF"}
+                            </button>
+                            <button
+                              onClick={() => g?.updateSettings({ hudMode: st.hudMode === "full" ? "minimal" : "full" })}
+                              className="rounded border border-[#2ff3ff]/70 bg-black/50 px-3 py-1.5 text-xs font-bold text-[#7ff4ff]"
+                            >
+                              HUD: {st.hudMode.toUpperCase()}
+                            </button>
+                            <button
+                              onClick={() => g?.updateSettings({ minimapShape: st.minimapShape === "square" ? "round" : "square" })}
+                              className="rounded border border-[#ffe93d]/70 bg-black/50 px-3 py-1.5 text-xs font-bold text-[#ffe93d]"
+                            >
+                              RADAR: {st.minimapShape.toUpperCase()}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* AUDIO TAB */}
+              {settingsTab === "audio" && (
+                <div className="flex flex-col gap-3 rounded border border-white/15 bg-black/45 p-4">
+                  {(() => {
+                    const st = h?.settings ?? DEFAULT_SETTINGS;
+                    const Slider = ({ label, val, onChg }: { label: string; val: number; onChg: (n: number) => void }) => (
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="w-40 text-xs font-bold text-white/90">{label}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round(val * 100)}
+                          onChange={(e) => onChg(Number(e.target.value) / 100)}
+                          className="flex-1 accent-[#ff3fa4]"
+                        />
+                        <span className="w-12 text-right font-mono text-xs font-bold text-[#ffe93d]">{Math.round(val * 100)}%</span>
+                      </div>
+                    );
+                    return (
+                      <>
+                        <Slider label="MASTER VOLUME" val={st.masterVol} onChg={(v) => g?.updateSettings({ masterVol: v })} />
+                        <Slider label="SFX VOLUME" val={st.sfxVol} onChg={(v) => g?.updateSettings({ sfxVol: v })} />
+                        <Slider label="RADIO / MUSIC" val={st.musicVol} onChg={(v) => g?.updateSettings({ musicVol: v })} />
+                        <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-3">
+                          <span className="text-xs font-bold text-[#7ff4ff]">CURRENT RADIO STATION: {h?.radio ?? "NEON WAVE 98.3"}</span>
+                          <button
+                            onClick={() => g?.cycleRadio()}
+                            className="rounded border border-[#ffe93d] bg-[#ffe93d]/15 px-3 py-1.5 text-xs font-bold text-[#ffe93d] hover:bg-[#ffe93d] hover:text-black"
+                          >
+                            ♪ SWITCH STATION
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* CONTROLS & KEY MAPPING TAB */}
+              {settingsTab === "controls" && (
+                <div className="flex flex-col gap-3">
+                  <PlatformSelector
+                    mode={h?.controlMode ?? "auto"}
+                    androidActive={isAndroid}
+                    onChange={(m) => g?.setControlMode(m)}
+                  />
+                  {(() => {
+                    const st = h?.settings ?? DEFAULT_SETTINGS;
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-4 rounded border border-white/15 bg-black/45 px-4 py-2.5">
+                          <div className="flex flex-1 items-center gap-3">
+                            <span className="text-xs font-bold text-[#7ff4ff]">MOUSE / LOOK SENSITIVITY</span>
+                            <input
+                              type="range"
+                              min={40}
+                              max={200}
+                              value={Math.round(st.mouseSens * 100)}
+                              onChange={(e) => g?.updateSettings({ mouseSens: Number(e.target.value) / 100 })}
+                              className="w-36 accent-[#2ff3ff]"
+                            />
+                            <span className="font-mono text-xs font-bold text-[#ffe93d]">{st.mouseSens.toFixed(1)}x</span>
+                          </div>
+                          <button
+                            onClick={() => g?.updateSettings({ invertY: !st.invertY })}
+                            className={`rounded border px-3 py-1 text-xs font-bold ${
+                              st.invertY ? "border-[#ff3fa4] bg-[#ff3fa4] text-black" : "border-white/25 bg-black/50 text-white/80"
+                            }`}
+                          >
+                            INVERT Y: {st.invertY ? "ON" : "OFF"}
+                          </button>
+                        </div>
+
+                        <div className="grid max-h-[34vh] grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                          {KEY_LABELS.map(([act, label]) => {
+                            const waiting = rebindingKey === act;
+                            return (
+                              <div key={act} className="flex items-center justify-between rounded border border-white/15 bg-black/50 px-3 py-1.5 text-xs">
+                                <span className="text-white/85">{label}</span>
+                                <button
+                                  onClick={() => setRebindingKey(waiting ? null : act)}
+                                  className={`min-w-[92px] rounded border px-2 py-1 font-mono text-[11px] font-bold ${
+                                    waiting
+                                      ? "animate-pulse border-[#ffe93d] bg-[#ffe93d] text-black"
+                                      : "border-[#2ff3ff]/70 bg-[#12062a] text-[#2ff3ff] hover:bg-[#2ff3ff] hover:text-black"
+                                  }`}
+                                >
+                                  {waiting ? "PRESS KEY..." : prettyKey(st.keybinds[act])}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex justify-end">
+                          <button
+                            onClick={() => {
+                              setRebindingKey(null);
+                              g?.resetKeybinds();
+                            }}
+                            className="rounded border border-[#ff3a4a]/80 bg-black/50 px-4 py-1.5 text-xs font-bold text-[#ff5a68] hover:bg-[#ff3a4a] hover:text-black"
+                          >
+                            RESET DEFAULT KEYS
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

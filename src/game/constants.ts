@@ -11,9 +11,70 @@ ROADS.forEach((r) => {
 });
 export const CITY = 290;
 export const SHORE_X = 430;
-export const LAND_BOUNDS = { minX: -340, maxX: 430, minZ: -345, maxZ: 345 };
-export const BOUNDS = { minX: -365, maxX: 680, minZ: -365, maxZ: 365 };
-export const MAP = { x0: -345, z0: -345, w: 775, h: 690 };
+export const LAND_BOUNDS = { minX: -540, maxX: 430, minZ: -520, maxZ: 520 };
+export const BOUNDS = { minX: -540, maxX: 680, minZ: -520, maxZ: 520 };
+export const MAP = { x0: -480, z0: -480, w: 1020, h: 960 };
+
+export type ActionKey =
+  | "forward"
+  | "backward"
+  | "left"
+  | "right"
+  | "jump"
+  | "sprint"
+  | "vehicle"
+  | "horn"
+  | "radio"
+  | "fireKey"
+  | "cheats"
+  | "map";
+
+export type KeyBindings = Record<ActionKey, string>;
+
+export const DEFAULT_KEYBINDS: KeyBindings = {
+  forward: "KeyW",
+  backward: "KeyS",
+  left: "KeyA",
+  right: "KeyD",
+  jump: "Space",
+  sprint: "ShiftLeft",
+  vehicle: "KeyF",
+  horn: "KeyH",
+  radio: "KeyR",
+  fireKey: "KeyJ",
+  cheats: "KeyT",
+  map: "KeyM",
+};
+
+export interface GameSettings {
+  resScale: number;
+  resPreset: string;
+  shadows: boolean;
+  drawDistance: "low" | "medium" | "high";
+  hudMode: "full" | "minimal";
+  minimapShape: "square" | "round";
+  masterVol: number;
+  sfxVol: number;
+  musicVol: number;
+  mouseSens: number;
+  invertY: boolean;
+  keybinds: KeyBindings;
+}
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  resScale: 1,
+  resPreset: "Native",
+  shadows: true,
+  drawDistance: "high",
+  hudMode: "full",
+  minimapShape: "square",
+  masterVol: 0.85,
+  sfxVol: 0.9,
+  musicVol: 0.65,
+  mouseSens: 1,
+  invertY: false,
+  keybinds: { ...DEFAULT_KEYBINDS },
+};
 
 export type WeaponId = "pistol" | "smg" | "ak47" | "sniper" | "rpg" | "katana" | "grenade";
 
@@ -115,6 +176,10 @@ export const CHEAT_LIST: CheatInfo[] = [
   { code: "BIGBANG", num: "6666", desc: "Explode Nearby Vehicles" },
 ];
 
+export function shoreX(z: number) {
+  return SHORE_X + Math.sin(z * 0.011) * 16 + Math.cos(z * 0.023) * 8;
+}
+
 export function isCanalWater(x: number, z: number) {
   if (x < -106 || x > -54 || Math.abs(z) > 290) return false;
   for (const r of ROADS) {
@@ -124,7 +189,7 @@ export function isCanalWater(x: number, z: number) {
 }
 
 export function isWater(x: number, z: number) {
-  return x > LAND_BOUNDS.maxX + 0.5 || x < LAND_BOUNDS.minX - 0.5 || z > LAND_BOUNDS.maxZ + 0.5 || z < LAND_BOUNDS.minZ - 0.5 || isCanalWater(x, z);
+  return x > shoreX(z) + 0.5 || isCanalWater(x, z);
 }
 
 export function blockCenter(i: number) {
@@ -139,7 +204,8 @@ export function isBlockArea(x: number, z: number) {
 }
 
 export function districtName(x: number, z: number) {
-  if (x > 432 || x < -342 || Math.abs(z) > 347 || isCanalWater(x, z)) return "Vice Ocean";
+  if (x > shoreX(z) + 2 || isCanalWater(x, z)) return "Vice Ocean";
+  if (x < -340 || Math.abs(z) > 345) return "Vice Mainland";
   if (x > 200) return "Ocean Beach";
   if (x < -110) return "Downtown";
   if (z < -120) return "Palm Heights";

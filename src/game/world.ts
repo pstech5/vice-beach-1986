@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { BARS, CITY, HOSPITAL, MAP, MISSION_PADS, NR, P, POLICE_STATION, PROPERTIES, ROADS, XL, ZL, mulberry32 } from "./constants";
+import { BARS, CITY, HOSPITAL, MAP, MISSION_PADS, NR, P, POLICE_STATION, PROPERTIES, ROADS, XL, ZL, mulberry32, shoreX } from "./constants";
 import * as TX from "./textures";
 
 export interface AABB {
@@ -227,35 +227,83 @@ export function buildWorld(scene: THREE.Scene): World {
     skyGroup.add(s);
   }
 
-  /* ---------- ground / ocean ---------- */
+  /* ---------- ground / one-sided east ocean ---------- */
   const waterTex = TX.makeWaterTexture();
-  waterTex.repeat.set(160, 160);
+  waterTex.repeat.set(90, 160);
   const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(2600, 2600).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(1400, 2600).rotateX(-Math.PI / 2),
     new THREE.MeshPhongMaterial({ color: "#7fe0f0", map: waterTex, specular: "#ffd0a0", shininess: 70 })
   );
-  water.position.set(200, -0.45, 0);
+  // Ocean ONLY on the East side (x > ~395)
+  water.position.set(1095, -0.45, 0);
   water.receiveShadow = true;
   scene.add(water);
 
+  // Vast green/suburban Mainland terrain extending West, North, South (no ocean on 3 sides!)
+  const mainlandGeo = new THREE.PlaneGeometry(1560, 2400).rotateX(-Math.PI / 2);
+  const mainlandMat = new THREE.MeshLambertMaterial({ color: "#688e56" });
+  const mainland = new THREE.Mesh(mainlandGeo, mainlandMat);
+  mainland.position.set(-470, -0.05, 0);
+  mainland.receiveShadow = true;
+  scene.add(mainland);
+
+  // Urban city asphalt/sand base inside city & beach
   const sandTex = TX.makeSandTexture();
-  sandTex.repeat.set(70, 60);
-  const landW = 770,
-    landD = 690;
-  const land = new THREE.Mesh(
-    new THREE.BoxGeometry(landW, 2, landD),
-    new THREE.MeshLambertMaterial({ map: sandTex })
-  );
-  land.position.set(-340 + landW / 2, -1, 0);
-  land.receiveShadow = true;
-  scene.add(land);
-  // wet sand + foam
-  const wet = new THREE.Mesh(new THREE.PlaneGeometry(26, landD).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: "#d8b98a", transparent: true, opacity: 0.8 }));
-  wet.position.set(430 - 13, 0.02, 0);
-  scene.add(wet);
-  const foam = new THREE.Mesh(new THREE.PlaneGeometry(5, landD + 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.6 }));
-  foam.position.set(431, 0.03, 0);
+  sandTex.repeat.set(65, 80);
+  const cityBase = new THREE.Mesh(new THREE.BoxGeometry(660, 2, 700), new THREE.MeshLambertMaterial({ color: "#9c9488" }));
+  cityBase.position.set(-20, -1.01, 0);
+  cityBase.receiveShadow = true;
+  scene.add(cityBase);
+
+  // Organic curved East Beach & Coastline polygon
+  const beachShape = new THREE.Shape();
+  beachShape.moveTo(295, -900);
+  for (let bz = -900; bz <= 900; bz += 25) {
+    beachShape.lineTo(shoreX(bz), bz);
+  }
+  beachShape.lineTo(295, 900);
+  beachShape.closePath();
+  const beachGeo = new THREE.ShapeGeometry(beachShape);
+  beachGeo.rotateX(Math.PI / 2);
+  const beachMesh = new THREE.Mesh(beachGeo, new THREE.MeshLambertMaterial({ map: sandTex }));
+  beachMesh.position.y = 0.01;
+  beachMesh.receiveShadow = true;
+  scene.add(beachMesh);
+
+  // Curved wet sand / foam strip along shoreX(z)
+  const foamPts: THREE.Vector3[] = [];
+  for (let bz = -850; bz <= 850; bz += 25) {
+    foamPts.push(new THREE.Vector3(shoreX(bz) + 1.2, 0.03, bz));
+  }
+  const foamGeo = new THREE.BufferGeometry().setFromPoints(foamPts);
+  const foam = new THREE.Line(foamGeo, new THREE.LineBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.7 }));
   scene.add(foam);
+
+  // Countryside exit highways extending West, North & South into Mainland
+  const hwyMat = new THREE.MeshLambertMaterial({ color: "#34323f" });
+  for (const hr of [-200, 40]) {
+    // North & South exits
+    const nh = new THREE.Mesh(new THREE.PlaneGeometry(20, 260).rotateX(-Math.PI / 2), hwyMat);
+    nh.position.set(hr, 0.02, -420);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(20, 260).rotateX(-Math.PI / 2), hwyMat);
+    sh.position.set(hr, 0.02, 420);
+    // West exit
+    const wh = new THREE.Mesh(new THREE.PlaneGeometry(260, 20).rotateX(-Math.PI / 2), hwyMat);
+    wh.position.set(-420, 0.02, hr);
+    scene.add(nh, sh, wh);
+  }
+
+  // Scenic low-poly Mainland hills on West / North / South outskirts
+  for (let i = 0; i < 18; i++) {
+    const side = i % 3;
+    const hx = side === 0 ? R(-760, -490) : R(-480, 260);
+    const hz = side === 0 ? R(-520, 520) : side === 1 ? R(-720, -490) : R(490, 720);
+    const rad = R(40, 85);
+    const ht = R(12, 34);
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(rad, ht, 8), new THREE.MeshLambertMaterial({ color: i % 2 ? "#557d47" : "#4b713f" }));
+    hill.position.set(hx, ht / 2 - 1, hz);
+    scene.add(hill);
+  }
 
   /* ---------- roads ---------- */
   const roadTex = TX.makeRoadTexture();
@@ -1009,7 +1057,7 @@ export function buildWorld(scene: THREE.Scene): World {
     boats.push(b);
   }
 
-  /* ---------- radar map (Real GTA Vice City style) ---------- */
+  /* ---------- radar map (Real GTA Vice City style: Mainland West/N/S + Curved East Ocean) ---------- */
   const mapCanvas = document.createElement("canvas");
   mapCanvas.width = MAP.w;
   mapCanvas.height = MAP.h;
@@ -1017,18 +1065,38 @@ export function buildWorld(scene: THREE.Scene): World {
     const g = mapCanvas.getContext("2d")!;
     const X = (x: number) => x - MAP.x0;
     const Z = (z: number) => z - MAP.z0;
-    // Ocean
-    g.fillStyle = "#2b7fa4";
+    // Mainland countryside (West, North, South)
+    g.fillStyle = "#5f8550";
     g.fillRect(0, 0, MAP.w, MAP.h);
-    // Landmass (Beach & City ground)
-    g.fillStyle = "#c9b38c";
-    g.fillRect(X(-340), Z(-345), 770, 690);
-    // Sand shoreline
+    // Suburban / City district ground
+    g.fillStyle = "#8a857a";
+    g.fillRect(X(-330), Z(-330), 635, 660);
+    // Curved East Sandy Beach
     g.fillStyle = "#e8cb92";
-    g.fillRect(X(292), Z(-345), 138, 690);
+    g.beginPath();
+    g.moveTo(X(292), Z(-480));
+    for (let mz = -480; mz <= 480; mz += 16) g.lineTo(X(shoreX(mz)), Z(mz));
+    g.lineTo(X(292), Z(480));
+    g.closePath();
+    g.fill();
+    // Ocean ONLY on East side of shoreX(z)
+    g.fillStyle = "#2b7fa4";
+    g.beginPath();
+    g.moveTo(X(MAP.x0 + MAP.w), Z(-480));
+    for (let mz = -480; mz <= 480; mz += 16) g.lineTo(X(shoreX(mz)), Z(mz));
+    g.lineTo(X(MAP.x0 + MAP.w), Z(480));
+    g.closePath();
+    g.fill();
     // Vice River / Canal separating West Downtown & East Ocean Beach
     g.fillStyle = "#2b7fa4";
     g.fillRect(X(-106), Z(-290), 52, 580);
+    // Countryside exit highways
+    g.fillStyle = "#2f2d3a";
+    for (const hr of [-200, 40]) {
+      g.fillRect(X(hr - 10), Z(-480), 20, 190);
+      g.fillRect(X(hr - 10), Z(290), 20, 190);
+      g.fillRect(X(-480), Z(hr - 10), 190, 20);
+    }
     // City sidewalk blocks
     g.fillStyle = "#5b556e";
     for (let bx = 0; bx < NR - 1; bx++) {
@@ -1119,8 +1187,8 @@ export function buildWorld(scene: THREE.Scene): World {
       (sprayDisc.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(t * 3) * 0.12;
       gunRing.rotation.y = -t * 1.1;
       (gunDisc.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.cos(t * 3) * 0.14;
-      (foam.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(t * 1.3) * 0.25;
-      foam.position.x = 431 + Math.sin(t * 0.9) * 1.5;
+      (foam.material as THREE.LineBasicMaterial).opacity = 0.45 + Math.sin(t * 1.3) * 0.25;
+      foam.position.x = Math.sin(t * 0.9) * 1.5;
       void CITY;
     },
   };

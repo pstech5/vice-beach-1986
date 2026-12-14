@@ -52,6 +52,9 @@ export class GameAudio {
   private sirenGain?: GainNode;
   private sirenOsc?: OscillatorNode;
   private lastShot = 0;
+  private masterVol = 0.85;
+  private sfxVol = 0.9;
+  private musicVol = 0.65;
 
   init() {
     if (this.ctx) {
@@ -62,13 +65,13 @@ export class GameAudio {
     const ctx = new AC();
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.8;
+    this.master.gain.value = this.masterVol;
     this.master.connect(ctx.destination);
     this.music = ctx.createGain();
     this.music.gain.value = 0.0;
     this.music.connect(this.master);
     this.sfx = ctx.createGain();
-    this.sfx.gain.value = 0.9;
+    this.sfx.gain.value = this.sfxVol;
     this.sfx.connect(this.master);
     this.delay = ctx.createDelay(1);
     this.delay.delayTime.value = 0.3;
@@ -122,18 +125,31 @@ export class GameAudio {
     this.timer = window.setInterval(() => this.schedule(), 40);
   }
 
+  setVolumes(master: number, sfx: number, music: number) {
+    this.masterVol = master;
+    this.sfxVol = sfx;
+    this.musicVol = music;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(master, t, 0.05);
+    this.sfx.gain.setTargetAtTime(sfx, t, 0.05);
+    if (this.station >= 0) {
+      this.music.gain.setTargetAtTime(0.55 * music, t, 0.05);
+    }
+  }
+
   setStation(i: number) {
     this.station = i;
     if (!this.ctx) return;
     this.music.gain.cancelScheduledValues(this.ctx.currentTime);
-    this.music.gain.linearRampToValueAtTime(i >= 0 ? 0.5 : 0, this.ctx.currentTime + 0.3);
+    this.music.gain.linearRampToValueAtTime(i >= 0 ? 0.55 * this.musicVol : 0, this.ctx.currentTime + 0.3);
     this.step = 0;
     this.nextTime = this.ctx.currentTime + 0.1;
   }
 
   setMusicDuck(v: number) {
     if (!this.ctx || this.station < 0) return;
-    this.music.gain.setTargetAtTime(0.5 * v, this.ctx.currentTime, 0.2);
+    this.music.gain.setTargetAtTime(0.55 * this.musicVol * v, this.ctx.currentTime, 0.2);
   }
 
   private tone(freq: number, t: number, dur: number, type: OscillatorType, gain: number, cutoff = 3000, sendDelay = 0, attack = 0.005) {

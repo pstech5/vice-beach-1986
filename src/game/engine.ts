@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BARS, BOUNDS, HOSPITAL, MAP, MISSION_PADS, MissionKind, NR, P, POLICE_STATION, PROPERTIES, PropertyDef, ROADS, WEAPONS, WEAPON_ORDER, WeaponId, XL, ZL, clamp, districtName, isWater, pick, rnd, wrapAngle } from "./constants";
+import { BARS, BOUNDS, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, GameSettings, HOSPITAL, MAP, MISSION_PADS, MissionKind, NR, P, POLICE_STATION, PROPERTIES, PropertyDef, ROADS, WEAPONS, WEAPON_ORDER, WeaponId, XL, ZL, clamp, districtName, isWater, pick, rnd, wrapAngle } from "./constants";
 import { buildWorld, World, AABB, Circle } from "./world";
 import { SPECS, VehSpec, VehMesh, buildVehicle, buildPed, makeRider, PedModel, PedLook } from "./models";
 import { GameAudio, STATIONS } from "./audio";
@@ -53,6 +53,7 @@ export interface HudState {
   androidMode: boolean;
   isNearVehicle: boolean;
   touchAim: boolean;
+  settings: GameSettings;
   shopMode: "" | "garage" | "gunshop" | "cheat" | "map" | "property";
   pendingProp: PropertyDef | null;
   garageVeh: GarageVehInfo | null;
@@ -360,6 +361,7 @@ export class Game {
   private sniperZoom = 4;
   private pointerLocked = false;
   private controlMode: ControlMode = "auto";
+  private settings: GameSettings = { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
   private touchMoveX = 0;
   private touchMoveY = 0;
   private touchFire = false;
@@ -548,6 +550,97 @@ export class Game {
     } catch {
       // ignore
     }
+    try {
+      const rawSet = localStorage.getItem("vice_beach_settings_v1");
+      if (rawSet) {
+        const parsed = JSON.parse(rawSet);
+        this.settings = {
+          ...DEFAULT_SETTINGS,
+          ...parsed,
+          keybinds: { ...DEFAULT_KEYBINDS, ...(parsed.keybinds || {}) },
+        };
+      }
+    } catch {
+      // ignore
+    }
+    this.applySettingsToEngine();
+  }
+
+  private applySettingsToEngine() {
+    const s = this.settings;
+    const baseDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.renderer.setPixelRatio(baseDpr * s.resScale);
+    const parent = this.renderer.domElement.parentElement;
+    if (parent) {
+      this.renderer.setSize(parent.clientWidth, parent.clientHeight);
+    }
+    this.renderer.shadowMap.enabled = s.shadows;
+    this.sun.castShadow = s.shadows;
+    const far = s.drawDistance === "low" ? 480 : s.drawDistance === "medium" ? 900 : 1400;
+    const fogFar = s.drawDistance === "low" ? 320 : s.drawDistance === "medium" ? 560 : 860;
+    this.camera.far = far;
+    this.camera.updateProjectionMatrix();
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.far = fogFar;
+    }
+    this.audio.setVolumes(s.masterVol, s.sfxVol, s.musicVol);
+  }
+
+  updateSettings(patch: Partial<GameSettings>) {
+    this.settings = {
+      ...this.settings,
+      ...patch,
+      keybinds: patch.keybinds ? { ...this.settings.keybinds, ...patch.keybinds } : this.settings.keybinds,
+    };
+    try {
+      localStorage.setItem("vice_beach_settings_v1", JSON.stringify(this.settings));
+    } catch {
+      // ignore
+    }
+    this.applySettingsToEngine();
+    this.emitHud();
+  }
+
+  resetKeybinds() {
+    this.updateSettings({ keybinds: { ...DEFAULT_KEYBINDS } });
+    this.say("Key bindings reset to defaults.", 2.5);
+  }
+
+  cycleRadio() {
+    this.radioIdx = this.radioIdx + 1 > STATIONS.length - 1 ? -1 : this.radioIdx + 1;
+    this.audio.setStation(this.radioIdx);
+    this.say(this.radioIdx >= 0 ? `♪ ${STATIONS[this.radioIdx].name}` : "Radio off", 2.5);
+    this.emitHud();
+  }
+
+  openMapFromMenu() {
+    this.paused = false;
+    this.hudPausedCb?.(false);
+    this.openShop("map");
+  }
+
+  startNewGame() {
+    if (this.player.inVeh) this.exitVehicle(true);
+    this.clearWanted();
+    this.resetSave();
+    this.player.hp = 100;
+    this.player.dead = false;
+    this.player.x = 265;
+    this.player.y = 0;
+    this.player.z = 4;
+    this.player.h = Math.PI / 2;
+    this.player.vx = this.player.vy = this.player.vz = 0;
+    this.obj.active = false;
+    this.objBeam.visible = false;
+    this.objRing.visible = false;
+    this.waypoint = null;
+    this.camYaw = Math.PI / 2;
+    this.camPitch = 0.12;
+    this.paused = false;
+    this.hudPausedCb?.(false);
+    this.lockPointer();
+    this.say("New Game Started! Explore Vice Beach & visit C, R, V, S for missions.", 5);
+    this.emitHud();
   }
 
   get isAndroidControls(): boolean {
@@ -648,14 +741,16 @@ export class Game {
 
   panCamera(dx: number, dy: number) {
     if (!this.started || this.paused || this.shopMode) return;
-    const sens = this.scoped ? 0.0024 / (this.sniperZoom * 0.45) : this.zooming ? 0.0032 : 0.0052;
+    const baseSens = this.scoped ? 0.0024 / (this.sniperZoom * 0.45) : this.zooming ? 0.0032 : 0.0052;
+    const sens = baseSens * this.settings.mouseSens;
+    const ySign = this.settings.invertY ? -1 : 1;
     this.touchCamT = 2.0;
     if (this.player.inVeh) {
       this.camOffset = clamp(this.camOffset - dx * sens * 1.15, -3.2, 3.2);
-      this.camPitch = clamp(this.camPitch + dy * sens * 0.8, -0.15, 0.55);
+      this.camPitch = clamp(this.camPitch + dy * ySign * sens * 0.8, -0.15, 0.55);
     } else {
       this.camYaw -= dx * sens;
-      this.camPitch = clamp(this.camPitch + dy * sens, -0.58, 0.72);
+      this.camPitch = clamp(this.camPitch + dy * ySign * sens, -0.58, 0.72);
     }
   }
 
@@ -798,13 +893,15 @@ export class Game {
     const mm = (e: MouseEvent) => {
       if (this.isAndroidControls) return;
       if (this.started && !this.paused && (this.pointerLocked || this.rmb || (e.buttons & 4) !== 0)) {
-        const sens = this.scoped ? 0.0022 / (this.sniperZoom * 0.45) : this.zooming ? 0.0028 : 0.0042;
+        const baseSens = this.scoped ? 0.0022 / (this.sniperZoom * 0.45) : this.zooming ? 0.0028 : 0.0042;
+        const sens = baseSens * this.settings.mouseSens;
+        const ySign = this.settings.invertY ? -1 : 1;
         if (this.player.inVeh) {
           this.camOffset = clamp(this.camOffset - e.movementX * sens * 1.1, -3.2, 3.2);
-          this.camPitch = clamp(this.camPitch + e.movementY * sens * 0.8, -0.15, 0.55);
+          this.camPitch = clamp(this.camPitch + e.movementY * ySign * sens * 0.8, -0.15, 0.55);
         } else {
           this.camYaw -= e.movementX * sens;
-          this.camPitch = clamp(this.camPitch + e.movementY * sens, -0.58, 0.72);
+          this.camPitch = clamp(this.camPitch + e.movementY * ySign * sens, -0.58, 0.72);
         }
       }
     };
@@ -1372,7 +1469,8 @@ export class Game {
     let thr = v.thr;
     const occupied = v.driver !== "none";
     if (!occupied || (v.burn > 0 && v.driver === "none")) thr = 0;
-    const boost = v.driver === "player" && v.nitro && (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.touchSprint) && thr > 0;
+    const kb = this.settings.keybinds;
+    const boost = v.driver === "player" && v.nitro && (this.keys.has(kb.sprint) || this.keys.has("ShiftRight") || this.touchSprint) && thr > 0;
     const engSpeedMul = 1 + v.engineLv * 0.15;
     const engAccelMul = 1 + v.engineLv * 0.22;
 
@@ -1382,8 +1480,8 @@ export class Game {
       const targetRotor = v.driver === "player" ? 1 : v.y > 0.3 ? 0.8 : 0;
       v.rotorSpeed += (targetRotor - v.rotorSpeed) * Math.min(1, dt * 2.5);
       if (v.driver === "player" && this.started && !this.paused && !this.player.dead) {
-        const up = k.has("Space") || this.touchHeliUp ? 1 : 0;
-        const dn = k.has("ShiftLeft") || k.has("ShiftRight") || this.touchHeliDown ? 1 : 0;
+        const up = k.has(kb.jump) || this.touchHeliUp ? 1 : 0;
+        const dn = k.has(kb.sprint) || k.has("ShiftRight") || this.touchHeliDown ? 1 : 0;
         if (up) v.vy += 20 * dt;
         else if (dn) v.vy -= 18 * dt;
         else if (v.y > 0.2) v.vy *= Math.exp(-3.0 * dt);
@@ -1955,13 +2053,14 @@ export class Game {
       if (v.driver === "player") {
         if (inputsOn) {
           const k = this.keys;
-          const kbThr = (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0);
-          const kbStr = (k.has("KeyA") || k.has("ArrowLeft") ? 1 : 0) - (k.has("KeyD") || k.has("ArrowRight") ? 1 : 0);
+          const kb = this.settings.keybinds;
+          const kbThr = (k.has(kb.forward) || k.has("ArrowUp") ? 1 : 0) - (k.has(kb.backward) || k.has("ArrowDown") ? 1 : 0);
+          const kbStr = (k.has(kb.left) || k.has("ArrowLeft") ? 1 : 0) - (k.has(kb.right) || k.has("ArrowRight") ? 1 : 0);
           const pedalThr = (this.touchGas ? 1 : 0) - (this.touchBrake ? 1 : 0);
           const stickThr = this.touchGas || this.touchBrake || Math.abs(this.touchMoveY) < 0.2 ? 0 : this.touchMoveY;
           v.thr = clamp(kbThr + (pedalThr !== 0 ? pedalThr : stickThr), -1, 1);
           v.str = clamp(kbStr - this.touchMoveX, -1, 1);
-          v.hand = k.has("Space") || this.touchHandbrake;
+          v.hand = k.has(kb.jump) || this.touchHandbrake;
         } else {
           v.thr = 0;
           v.str = 0;
@@ -3444,10 +3543,9 @@ export class Game {
   private updatePlayer(dt: number) {
     const pl = this.player;
     const k = this.keys;
-    if (this.firstStep && this.pressed.has("KeyR") && this.started) {
-      this.radioIdx = this.radioIdx + 1 > STATIONS.length - 1 ? -1 : this.radioIdx + 1;
-      this.audio.setStation(this.radioIdx);
-      this.say(this.radioIdx >= 0 ? `♪ ${STATIONS[this.radioIdx].name}` : "Radio off", 2.5);
+    const kb = this.settings.keybinds;
+    if (this.firstStep && this.pressed.has(kb.radio) && this.started) {
+      this.cycleRadio();
     }
     if (pl.dead) {
       pl.deadT += dt;
@@ -3483,7 +3581,7 @@ export class Game {
       return;
     }
     // enter / exit
-    if (this.started && this.firstStep && this.pressed.has("KeyF")) {
+    if (this.started && this.firstStep && this.pressed.has(kb.vehicle)) {
       if (pl.inVeh) this.startExitVehicle();
       else {
         const v = this.nearestVehicle(pl.swimming ? 5.0 : 4.2);
@@ -3491,7 +3589,7 @@ export class Game {
       }
     }
     const v = pl.inVeh;
-    this.audio.horn(!!v && (k.has("KeyH") || this.touchHorn) && this.started);
+    this.audio.horn(!!v && (k.has(kb.horn) || this.touchHorn) && this.started);
     if (v) {
       this.zooming = false;
       this.scoped = false;
@@ -3568,7 +3666,7 @@ export class Game {
     // Spacebar Jump (on foot) + Stunt Ramp height
     const rm = this.world.rampHeight(pl.x, pl.z);
     const groundY = rm ? rm.y : isOnPier(pl.x, pl.z) ? 0.45 : 0;
-    if (!pl.swimming && this.started && this.firstStep && this.pressed.has("Space") && pl.grounded) {
+    if (!pl.swimming && this.started && this.firstStep && this.pressed.has(kb.jump) && pl.grounded) {
       pl.vy = 8.4;
       pl.grounded = false;
       this.audio.footstep(true, isOnPier(pl.x, pl.z) ? "wood" : pl.x > 292 ? "sand" : "pavement");
@@ -3595,15 +3693,15 @@ export class Game {
       fz = Math.cos(cyaw);
     const rx = -fz,
       rz = fx;
-    const kbY = (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0);
-    const kbX = (k.has("KeyD") || k.has("ArrowRight") ? 1 : 0) - (k.has("KeyA") || k.has("ArrowLeft") ? 1 : 0);
+    const kbY = (k.has(kb.forward) || k.has("ArrowUp") ? 1 : 0) - (k.has(kb.backward) || k.has("ArrowDown") ? 1 : 0);
+    const kbX = (k.has(kb.right) || k.has("ArrowRight") ? 1 : 0) - (k.has(kb.left) || k.has("ArrowLeft") ? 1 : 0);
     const iy = clamp(kbY + this.touchMoveY, -1, 1);
     const ix = clamp(kbX + this.touchMoveX, -1, 1);
     let dx = fx * iy + rx * ix,
       dz = fz * iy + rz * ix;
     const rawLen = Math.hypot(dx, dz);
     const mag = clamp(Math.hypot(ix, iy), 0, 1);
-    const sprint = k.has("ShiftLeft") || k.has("ShiftRight") || this.touchSprint;
+    const sprint = k.has(kb.sprint) || k.has("ShiftRight") || this.touchSprint;
     const baseSpeed = pl.swimming ? (sprint ? 6.0 : 3.8) : this.zooming ? 3.2 : sprint ? 8.2 : 4.8;
     const speed = baseSpeed * (rawLen > 0 ? mag : 0);
     if (rawLen > 0) {
@@ -3650,7 +3748,7 @@ export class Game {
     pl.aiming = Math.max(0, pl.aiming - dt);
     const wSpec = WEAPONS[pl.weapon];
     const ammo = pl.ammoMap[pl.weapon];
-    const fire = !pl.swimming && (this.mouseDown || k.has("KeyJ") || this.touchFire);
+    const fire = !pl.swimming && (this.mouseDown || k.has(kb.fireKey) || this.touchFire);
     if (fire && pl.cd <= 0 && ammo > 0 && this.started) this.shoot();
     else if (fire && ammo <= 0 && pl.cd <= 0) {
       pl.cd = 0.5;
@@ -4231,7 +4329,8 @@ export class Game {
     g.clearRect(0, 0, S, S);
     g.save();
     g.beginPath();
-    g.rect(4, 4, S - 8, S - 8);
+    if (this.settings.minimapShape === "round") g.arc(R, R, R - 4, 0, Math.PI * 2);
+    else g.rect(4, 4, S - 8, S - 8);
     g.clip();
     g.fillStyle = "#2b7fa4";
     g.fillRect(0, 0, S, S);
@@ -4372,13 +4471,26 @@ export class Game {
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText("N", nx, ny + 1);
-    // crisp square GTA border
-    g.lineWidth = 8;
-    g.strokeStyle = "#111";
-    g.strokeRect(4, 4, S - 8, S - 8);
-    g.lineWidth = 3;
-    g.strokeStyle = "#ff3fa4";
-    g.strokeRect(8, 8, S - 16, S - 16);
+    // crisp GTA minimap border
+    if (this.settings.minimapShape === "round") {
+      g.beginPath();
+      g.arc(R, R, R - 3, 0, Math.PI * 2);
+      g.lineWidth = 6;
+      g.strokeStyle = "#111";
+      g.stroke();
+      g.beginPath();
+      g.arc(R, R, R - 7, 0, Math.PI * 2);
+      g.lineWidth = 2;
+      g.strokeStyle = "#ff3fa4";
+      g.stroke();
+    } else {
+      g.lineWidth = 8;
+      g.strokeStyle = "#111";
+      g.strokeRect(4, 4, S - 8, S - 8);
+      g.lineWidth = 3;
+      g.strokeStyle = "#ff3fa4";
+      g.strokeRect(8, 8, S - 16, S - 16);
+    }
   }
 
   private emitHud() {
@@ -4424,6 +4536,7 @@ export class Game {
       androidMode: this.isAndroidControls,
       isNearVehicle: nearVeh,
       touchAim: this.touchAim,
+      settings: { ...this.settings, keybinds: { ...this.settings.keybinds } },
       shopMode: this.shopMode,
       pendingProp: this.pendingProp,
       garageVeh: v
@@ -4483,10 +4596,11 @@ export class Game {
         this.hudPausedCb?.(this.paused);
       }
     }
-    if (this.started && this.pressed.has("KeyT") && !this.paused && !this.shopMode) {
+    const kb = this.settings.keybinds;
+    if (this.started && this.pressed.has(kb.cheats) && !this.paused && !this.shopMode) {
       this.openShop("cheat");
     }
-    if (this.started && this.pressed.has("KeyM")) {
+    if (this.started && this.pressed.has(kb.map)) {
       if (this.shopMode === "map") this.closeShop();
       else if (!this.paused && !this.shopMode) this.openShop("map");
     }
