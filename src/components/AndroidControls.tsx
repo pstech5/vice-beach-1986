@@ -193,6 +193,14 @@ export function AndroidControls({ game, hud }: Props) {
             ♪ RADIO
           </TapButton>
         )}
+        {(hud.canStartJob || hud.jobText) && (
+          <TapButton
+            onTap={() => game.toggleSideJob()}
+            className="h-9 rounded-md border border-[#8ee05a] bg-[#102616]/90 px-2.5 font-sans text-[11px] font-extrabold text-[#8ee05a] shadow"
+          >
+            ★ {hud.jobText ? "END JOB" : hud.canStartJob}
+          </TapButton>
+        )}
       </div>
 
       {/* Sniper Zoom Controls when Scoped */}

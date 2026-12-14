@@ -4,7 +4,7 @@ import { WeaponId } from "./constants";
 export interface VehSpec {
   key: string;
   name: string;
-  kind: "car" | "bike" | "jetski" | "boat" | "heli" | "tank";
+  kind: "car" | "bike" | "jetski" | "boat" | "heli" | "plane" | "tank";
   L: number;
   W: number;
   hb: number;
@@ -24,6 +24,7 @@ export interface VehSpec {
   wing?: boolean;
   sport?: boolean;
   van?: boolean;
+  armed?: boolean;
 }
 
 export const SPECS: Record<string, VehSpec> = {
@@ -38,6 +39,8 @@ export const SPECS: Record<string, VehSpec> = {
   jetski: { key: "jetski", name: "Sea Shark", kind: "jetski", L: 2.85, W: 1.05, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 44, accel: 28, steer: 0.75, grip: 3.8, mass: 320, hp: 95, wheelbase: 1.85, colors: ["#ff3fa4", "#2ff3ff", "#ffe93d", "#ff6b2b", "#f4f4f4"], traffic: 0 },
   boat: { key: "boat", name: "Squalo Speedboat", kind: "boat", L: 6.4, W: 2.25, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 48, accel: 24, steer: 0.55, grip: 3.2, mass: 1600, hp: 220, wheelbase: 3.6, colors: ["#f4f4f8", "#ff3fa4", "#2ff3ff", "#ffe93d"], traffic: 0 },
   heli: { key: "heli", name: "Sparrow Chopper", kind: "heli", L: 5.6, W: 2.0, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 46, accel: 24, steer: 0.8, grip: 2.5, mass: 1200, hp: 200, wheelbase: 2.6, colors: ["#2ff3ff", "#ff3fa4", "#ffe93d", "#20202e"], traffic: 0 },
+  hunter: { key: "hunter", name: "Hunter Apache", kind: "heli", L: 6.4, W: 2.4, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 54, accel: 28, steer: 0.9, grip: 2.6, mass: 1800, hp: 320, wheelbase: 2.8, colors: ["#3e4a34", "#1b1d26"], traffic: 0, armed: true },
+  skimmer: { key: "skimmer", name: "Skimmer Seaplane", kind: "plane", L: 6.8, W: 7.4, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 64, accel: 26, steer: 0.65, grip: 4.0, mass: 1100, hp: 180, wheelbase: 3.4, colors: ["#f4f4f8", "#ffe93d", "#2ff3ff"], traffic: 0 },
   tank: { key: "tank", name: "Rhino Tank", kind: "tank", L: 6.2, W: 3.25, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 28, accel: 16, steer: 0.52, grip: 8, mass: 12000, hp: 1200, wheelbase: 3.4, colors: ["#4b5838"], traffic: 0 },
 };
 
@@ -320,6 +323,7 @@ export function buildVehicle(spec: VehSpec, color: string): VehMesh {
   if (spec.kind === "jetski") return buildJetSki(spec, color);
   if (spec.kind === "boat") return buildBoat(spec, color);
   if (spec.kind === "heli") return buildHeli(spec, color);
+  if (spec.kind === "plane") return buildPlane(spec, color);
   if (spec.kind === "tank") return buildTank(spec, color);
   return buildCar(spec, color);
 }
@@ -717,9 +721,55 @@ function buildHeli(spec: VehSpec, color: string): VehMesh {
   const hl = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), head);
   hl.position.set(0, 0.85, 2.15);
   tilt.add(hl);
+  if (spec.armed) {
+    for (const sx of [-1, 1]) {
+      tilt.add(mesh(new THREE.BoxGeometry(1.1, 0.12, 0.7), dark, sx * 1.15, 1.35, 0.2));
+      tilt.add(mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.1, 10).rotateX(Math.PI / 2), lam("#20242c"), sx * 1.45, 1.2, 0.35));
+    }
+    tilt.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8).rotateX(Math.PI / 2), dark, 0, 0.65, 2.35));
+  }
+
+  return { root, tilt, paint: [paint], steerGroups: [], spinners: [], brake, head, rotorMain, rotorTail };
+}
+
+function buildPlane(spec: VehSpec, color: string): VehMesh {
+  const root = new THREE.Group();
+  const tilt = new THREE.Group();
+  root.add(tilt);
+  const paint = new THREE.MeshPhongMaterial({ color, shininess: 90, specular: "#aaaaaa" });
+  const accent = lam("#ff3fa4");
+  const dark = lam("#1a1c24");
+  const glass = new THREE.MeshPhongMaterial({ color: "#152b4a", shininess: 140, specular: "#ffffff", transparent: true, opacity: 0.8 });
+  const brake = new THREE.MeshBasicMaterial({ color: "#ff2040" });
+  const head = new THREE.MeshBasicMaterial({ color: "#fff8d0" });
+
+  // Fuselage
+  tilt.add(mesh(new THREE.BoxGeometry(1.1, 1.05, 4.6), paint, 0, 1.25, 0));
+  tilt.add(mesh(new THREE.BoxGeometry(0.7, 0.7, 2.1), paint, 0, 1.28, -3.1));
+  tilt.add(mesh(new THREE.BoxGeometry(1.02, 0.72, 1.65), glass, 0, 1.85, 0.45));
+  // High main wings + tailplane
+  tilt.add(mesh(new THREE.BoxGeometry(7.4, 0.12, 1.45), paint, 0, 2.18, 0.35));
+  tilt.add(mesh(new THREE.BoxGeometry(7.42, 0.13, 0.28), accent, 0, 2.18, -0.2));
+  tilt.add(mesh(new THREE.BoxGeometry(2.4, 0.09, 0.75), paint, 0, 1.45, -3.8));
+  tilt.add(mesh(new THREE.BoxGeometry(0.12, 1.15, 0.95), accent, 0, 1.95, -3.75));
+  // Twin seaplane floats + struts
+  for (const sx of [-1, 1]) {
+    tilt.add(mesh(new THREE.BoxGeometry(0.45, 0.42, 4.4), lam("#e4e8f0"), sx * 0.95, 0.28, 0.35));
+    tilt.add(mesh(new THREE.BoxGeometry(0.08, 0.85, 0.12), dark, sx * 0.75, 0.72, 1.1));
+    tilt.add(mesh(new THREE.BoxGeometry(0.08, 0.85, 0.12), dark, sx * 0.75, 0.72, -0.7));
+  }
+  // Nose propeller
+  const rotorMain = new THREE.Group();
+  rotorMain.position.set(0, 1.28, 2.42);
+  rotorMain.add(mesh(new THREE.BoxGeometry(2.1, 0.14, 0.06), dark, 0, 0, 0));
+  rotorMain.add(mesh(new THREE.BoxGeometry(0.14, 2.1, 0.06), dark, 0, 0, 0));
+  tilt.add(rotorMain);
+  const hl = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), head);
+  hl.position.set(0, 1.15, 2.34);
+  tilt.add(hl);
 
   void spec;
-  return { root, tilt, paint: [paint], steerGroups: [], spinners: [], brake, head, rotorMain, rotorTail };
+  return { root, tilt, paint: [paint], steerGroups: [], spinners: [], brake, head, rotorMain };
 }
 
 function buildTank(spec: VehSpec, color: string): VehMesh {

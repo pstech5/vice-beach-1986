@@ -243,11 +243,11 @@ export class GameAudio {
     }
   }
 
-  setEngine(active: boolean, speedRatio: number, throttle: number, kind: "car" | "bike" | "jetski" | "boat" | "heli" | "tank" | false) {
+  setEngine(active: boolean, speedRatio: number, throttle: number, kind: "car" | "bike" | "jetski" | "boat" | "heli" | "plane" | "tank" | false) {
     if (!this.ctx || !this.engGain) return;
     const t = this.ctx.currentTime;
-    const base = kind === "heli" ? 85 : kind === "jetski" ? 72 : kind === "boat" ? 60 : kind === "bike" ? 55 : kind === "tank" ? 28 : 38;
-    const span = kind === "heli" ? 75 : kind === "jetski" ? 210 : kind === "boat" ? 165 : kind === "bike" ? 190 : kind === "tank" ? 65 : 150;
+    const base = kind === "heli" ? 85 : kind === "plane" ? 96 : kind === "jetski" ? 72 : kind === "boat" ? 60 : kind === "bike" ? 55 : kind === "tank" ? 28 : 38;
+    const span = kind === "heli" ? 75 : kind === "plane" ? 130 : kind === "jetski" ? 210 : kind === "boat" ? 165 : kind === "bike" ? 190 : kind === "tank" ? 65 : 150;
     const f = base + speedRatio * span + throttle * 22;
     this.engOsc!.frequency.setTargetAtTime(f, t, 0.08);
     this.engOsc2!.frequency.setTargetAtTime(f * (kind === "heli" ? 0.35 : kind === "jetski" ? 0.75 : 0.5), t, 0.08);
@@ -512,6 +512,23 @@ export class GameAudio {
       o.start(t + i * 0.06);
       o.stop(t + i * 0.06 + 0.16);
     });
+  }
+
+  thunder() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseHit(t, 0.9, 0.55, 110, this.sfx);
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(70, t);
+    o.frequency.exponentialRampToValueAtTime(24, t + 1.1);
+    g.gain.setValueAtTime(0.45, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+    o.connect(g);
+    g.connect(this.sfx);
+    o.start(t);
+    o.stop(t + 1.3);
   }
 
   cannonShot() {

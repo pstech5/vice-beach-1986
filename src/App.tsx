@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ControlMode, Game, HudState, detectAndroid } from "./game/engine";
-import { ActionKey, BARS, CHEAT_LIST, DEFAULT_SETTINGS, HOSPITAL, MAP, MISSION_PADS, POLICE_STATION, PROPERTIES, WEAPONS, WEAPON_ORDER, WeaponId } from "./game/constants";
+import { AIRPORT, ActionKey, BARS, CHEAT_LIST, DEFAULT_SETTINGS, GANG_TURFS, HOSPITAL, MAP, MISSION_PADS, OUTFITS, POLICE_STATION, PROPERTIES, WARDROBE, WEAPONS, WEAPON_ORDER, WeaponId } from "./game/constants";
 import { AndroidControls } from "./components/AndroidControls";
 
 const outline: React.CSSProperties = {
@@ -249,6 +249,9 @@ function FullMapModal({ h, game, onClose }: { h: HudState; game: Game; onClose: 
     for (const bar of BARS) badge(bar.x, bar.z, "#b57bff", "#fff", "B", "text");
     badge(POLICE_STATION.x, POLICE_STATION.z, "#2060ff", "#fff", "P", "text");
     badge(HOSPITAL.x, HOSPITAL.z, "#ffffff", "#e8203a", "+", "text");
+    badge(WARDROBE.x, WARDROBE.z, "#2ff3ff", "#000", "W", "text");
+    badge(AIRPORT.x, AIRPORT.z, "#4a5068", "#fff", "✈", "text");
+    for (const gt of GANG_TURFS) badge(gt.x, gt.z, h.ownedTurfs?.[gt.id] ? "#2ec95c" : gt.color, "#000", "G", "text");
     badge(334, -210, "#304060", "#ffe93d", "H", "text");
     for (const pr of PROPERTIES) badge(pr.x, pr.z, h.ownedProps[pr.id] ? "#2ec95c" : "#7dff6b", "#000", "", "house");
     for (const mp of MISSION_PADS) badge(mp.x, mp.z, mp.color, "#000", mp.letter, "text");
@@ -290,7 +293,7 @@ function FullMapModal({ h, game, onClose }: { h: HudState; game: Game; onClose: 
               VICE BEACH MAP
             </div>
             <div className="font-sans text-xs text-white/75">
-              Click map to set Waypoint (X) · Car = Garage · Gun = Ammu-Nation · B = Bars · P = Police · + = Hospital · C/R/V/S = Missions
+              Click map to set Waypoint (X) · Car = Garage · Gun = Ammu-Nation · B = Bars · P = Police · + = Hospital · W = Wardrobe · ✈ = Airport · G = Gang Turfs
             </div>
           </div>
           <div className="flex gap-2">
@@ -333,6 +336,7 @@ const KEY_LABELS: [ActionKey, string][] = [
   ["horn", "Vehicle Horn"],
   ["radio", "Switch Radio Station"],
   ["fireKey", "Fire Weapon (Keyboard)"],
+  ["jobKey", "Start / Cancel Vehicle Job"],
   ["cheats", "Open Cheat Terminal"],
   ["map", "Open Full Map"],
 ];
@@ -349,7 +353,7 @@ export default function App() {
   const [hud, setHud] = useState<HudState | null>(null);
   const [started, setStarted] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [pauseTab, setPauseTab] = useState<"main" | "settings">("main");
+  const [pauseTab, setPauseTab] = useState<"main" | "settings" | "stats">("main");
   const [settingsTab, setSettingsTab] = useState<"graphics" | "audio" | "controls">("graphics");
   const [rebindingKey, setRebindingKey] = useState<ActionKey | null>(null);
   const [saveToast, setSaveToast] = useState("");
@@ -514,6 +518,9 @@ export default function App() {
               }`}
             >
               <div className="flex items-baseline gap-2">
+                <span className="font-sans text-[10px] font-extrabold tracking-widest text-[#7ff4ff]" style={outline}>
+                  {h.weather.toUpperCase()}
+                </span>
                 <span className="font-sans text-xs font-bold tracking-widest text-[#ffe93d]" style={outline}>
                   {h.dayPhase}
                 </span>
@@ -582,7 +589,12 @@ export default function App() {
               }`}
               style={outline}
             >
-              {h.objective}
+              {h.jobText ? h.jobText : h.objective}
+              {!h.jobText && h.canStartJob && (
+                <span className="ml-2 rounded bg-[#8ee05a] px-1.5 py-0.5 font-sans text-[10px] font-extrabold text-black">
+                  [{prettyKey(h.settings?.keybinds?.jobKey ?? "KeyG")}] {h.canStartJob} JOB
+                </span>
+              )}
             </div>
 
             {!h.androidMode && !h.pointerLocked && !paused && !inShop && (
@@ -771,6 +783,58 @@ export default function App() {
 
       {/* Full Map Modal (Press M) */}
       {h?.shopMode === "map" && g && <FullMapModal h={h} game={g} onClose={() => g.closeShop()} />}
+
+      {/* Vice Threads Clothing / Wardrobe Shop */}
+      {h?.shopMode === "wardrobe" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#090418]/80 backdrop-blur-sm">
+          <div className="w-[min(540px,92vw)] rounded-lg border-2 border-[#2ff3ff] bg-[#140826]/95 p-6 font-sans text-white shadow-[0_0_45px_rgba(47,243,255,0.35)]">
+            <div className="flex items-center justify-between border-b border-white/15 pb-3">
+              <div>
+                <div className="text-3xl text-[#2ff3ff]" style={{ ...outline, fontFamily: "'Bowlby One', Impact, sans-serif" }}>
+                  VICE THREADS
+                </div>
+                <div className="text-xs text-[#ff5fb0]">Change Outfit · Cash: ${h.money.toLocaleString()}</div>
+              </div>
+              <button
+                onClick={() => g?.closeShop()}
+                className="rounded border-2 border-[#2ff3ff] bg-black/50 px-3 py-1.5 text-xs font-bold text-[#2ff3ff] hover:bg-[#2ff3ff] hover:text-black"
+              >
+                EXIT (ESC)
+              </button>
+            </div>
+            <div className="mt-4 flex flex-col gap-2">
+              {OUTFITS.map((o) => {
+                const owned = !!h.ownedOutfits?.[o.id];
+                const equipped = h.outfitId === o.id;
+                return (
+                  <div key={o.id} className="flex items-center justify-between rounded border border-white/15 bg-black/45 px-4 py-2.5">
+                    <div className="flex items-center gap-3">
+                      <span className="h-6 w-6 rounded-full border-2 border-white/50" style={{ background: o.shirt }} />
+                      <div>
+                        <div className="text-sm font-bold text-white">{o.name}</div>
+                        <div className="text-xs text-white/60">{equipped ? "Currently Equipped" : owned ? "Owned" : `$${o.price}`}</div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => g?.buyOutfit(o.id)}
+                      disabled={equipped}
+                      className={`rounded px-4 py-1.5 text-xs font-bold ${
+                        equipped
+                          ? "bg-white/15 text-white/60"
+                          : owned
+                            ? "bg-[#2ff3ff] text-black hover:bg-[#7ff4ff]"
+                            : "bg-[#ff3fa4] text-black hover:bg-[#ff66b6]"
+                      }`}
+                    >
+                      {equipped ? "EQUIPPED" : owned ? "WEAR" : `BUY ($${o.price})`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Property Purchase Modal */}
       {h?.shopMode === "property" && h.pendingProp && (
@@ -1109,6 +1173,12 @@ export default function App() {
                     ⚙ SETTINGS
                   </button>
                   <button
+                    onClick={() => setPauseTab("stats")}
+                    className="rounded border border-white/25 bg-black/50 px-4 py-2.5 text-left text-sm font-bold tracking-wider text-[#ffe93d] hover:border-[#ffe93d]"
+                  >
+                    📊 PLAYER STATS
+                  </button>
+                  <button
                     onClick={() => {
                       g?.resetSave();
                       setSaveToast("SAVED DATA CLEARED!");
@@ -1138,6 +1208,42 @@ export default function App() {
                     Tip: Open <b>SETTINGS</b> to configure Graphics, Resolution, Audio Volumes, HUD, and Key Mapping.
                   </div>
                 </div>
+              </div>
+            </div>
+          ) : pauseTab === "stats" ? (
+            /* CAREER STATS TAB */
+            <div className="flex w-[min(640px,96vw)] flex-col gap-4 rounded-lg border-2 border-[#ffe93d] bg-[#14072b]/95 p-5 font-sans text-white shadow-[0_0_45px_rgba(255,233,61,0.3)]">
+              <div className="flex items-center justify-between border-b border-white/15 pb-3">
+                <div className="text-3xl text-[#ffe93d]" style={{ ...outline, fontFamily: "'Bowlby One', Impact, sans-serif" }}>
+                  CAREER STATS
+                </div>
+                <button
+                  onClick={() => setPauseTab("main")}
+                  className="rounded border-2 border-[#ff3fa4] bg-black/50 px-4 py-1.5 text-xs font-extrabold text-[#ff5fb0] hover:bg-[#ff3fa4] hover:text-black"
+                >
+                  ← BACK TO MENU
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  ["Total Kills", String(h?.stats?.kills ?? 0)],
+                  ["Vehicles Stolen", String(h?.stats?.carsStolen ?? 0)],
+                  ["Missions Passed", String(h?.stats?.missionsDone ?? 0)],
+                  ["Side Jobs Completed", String(h?.stats?.jobsDone ?? 0)],
+                  ["Unique Stunt Jumps", String(h?.stats?.stuntsDone ?? 0)],
+                  ["Gang Turfs Captured", `${Object.values(h?.ownedTurfs ?? {}).filter(Boolean).length} / ${GANG_TURFS.length}`],
+                  ["Properties Owned", `${Object.values(h?.ownedProps ?? {}).filter(Boolean).length} / ${PROPERTIES.length}`],
+                  ["Highest Wanted Stars", `${h?.stats?.maxWanted ?? 0} ★`],
+                  ["Times Busted", String(h?.stats?.busted ?? 0)],
+                  ["Times Wasted", String(h?.stats?.wasted ?? 0)],
+                  ["Play Time", `${Math.floor((h?.stats?.playTimeSec ?? 0) / 60)}m ${Math.floor((h?.stats?.playTimeSec ?? 0) % 60)}s`],
+                  ["Current Cash", `$${(h?.money ?? 0).toLocaleString()}`],
+                ].map(([label, val]) => (
+                  <div key={label} className="flex items-center justify-between rounded border border-white/15 bg-black/45 px-3 py-2 text-xs">
+                    <span className="text-white/80">{label}</span>
+                    <span className="font-mono text-sm font-extrabold text-[#2ff3ff]">{val}</span>
+                  </div>
+                ))}
               </div>
             </div>
           ) : (

@@ -15,6 +15,76 @@ export const LAND_BOUNDS = { minX: -540, maxX: 430, minZ: -520, maxZ: 520 };
 export const BOUNDS = { minX: -540, maxX: 680, minZ: -520, maxZ: 520 };
 export const MAP = { x0: -480, z0: -480, w: 1020, h: 960 };
 
+export type WeatherKind = "clear" | "rain" | "storm";
+
+export interface OutfitDef {
+  id: string;
+  name: string;
+  price: number;
+  shirt: string;
+  shirt2?: string;
+  pants: string;
+  hair: string;
+  cap?: boolean;
+}
+
+export const OUTFITS: OutfitDef[] = [
+  { id: "hawaiian", name: "Tommy Hawaiian", price: 0, shirt: "#28b8c8", shirt2: "#2094a4", pants: "#2b426a", hair: "#1c1816" },
+  { id: "vercetti", name: "Mr. Vercetti Suit", price: 350, shirt: "#2f1b4a", shirt2: "#f4f4f8", pants: "#181822", hair: "#1c1816" },
+  { id: "cop", name: "VCPD Uniform", price: 600, shirt: "#203b74", shirt2: "#16264d", pants: "#1a2234", hair: "#1c1816", cap: true },
+  { id: "neon", name: "Vice Neon Jacket", price: 450, shirt: "#ff3fa4", shirt2: "#1a1826", pants: "#1e1e2b", hair: "#1c1816" },
+  { id: "tropics", name: "Beach Tropics", price: 250, shirt: "#ffe93d", shirt2: "#ff6b4a", pants: "#f0e4c8", hair: "#1c1816" },
+];
+
+export interface GangTurf {
+  id: string;
+  name: string;
+  gang: string;
+  color: string;
+  x: number;
+  z: number;
+  r: number;
+}
+
+export const GANG_TURFS: GangTurf[] = [
+  { id: "sharks", name: "Downtown Plaza", gang: "Street Sharks", color: "#ff7a2b", x: -200, z: -120, r: 34 },
+  { id: "cobras", name: "Coral Park", gang: "Coral Cobras", color: "#b57bff", x: 40, z: 200, r: 34 },
+  { id: "vipers", name: "Little Havana", gang: "Havana Vipers", color: "#7dff6b", x: -200, z: 120, r: 34 },
+];
+
+export const AIRPORT = {
+  x: -405,
+  z: 20,
+  runwayW: 28,
+  runwayLen: 340,
+  helipadX: -358,
+  helipadZ: -155,
+};
+
+export interface GameStats {
+  kills: number;
+  carsStolen: number;
+  missionsDone: number;
+  stuntsDone: number;
+  jobsDone: number;
+  busted: number;
+  wasted: number;
+  maxWanted: number;
+  playTimeSec: number;
+}
+
+export const DEFAULT_STATS: GameStats = {
+  kills: 0,
+  carsStolen: 0,
+  missionsDone: 0,
+  stuntsDone: 0,
+  jobsDone: 0,
+  busted: 0,
+  wasted: 0,
+  maxWanted: 0,
+  playTimeSec: 0,
+};
+
 export type ActionKey =
   | "forward"
   | "backward"
@@ -26,6 +96,7 @@ export type ActionKey =
   | "horn"
   | "radio"
   | "fireKey"
+  | "jobKey"
   | "cheats"
   | "map";
 
@@ -42,6 +113,7 @@ export const DEFAULT_KEYBINDS: KeyBindings = {
   horn: "KeyH",
   radio: "KeyR",
   fireKey: "KeyJ",
+  jobKey: "KeyG",
   cheats: "KeyT",
   map: "KeyM",
 };
@@ -156,6 +228,7 @@ export const BARS: LandmarkSpot[] = [
 
 export const POLICE_STATION: LandmarkSpot = { id: "vcpd", name: "VCPD Police Station", x: 80, z: -133 };
 export const HOSPITAL: LandmarkSpot = { id: "hospital", name: "Ocean Beach Hospital", x: 160, z: 107 };
+export const WARDROBE: LandmarkSpot = { id: "wardrobe", name: "Vice Threads", x: 252, z: -107 };
 
 export interface CheatInfo {
   code: string;
@@ -172,6 +245,10 @@ export const CHEAT_LIST: CheatInfo[] = [
   { code: "YOUWONTTAKEMEALIVE", num: "5555", desc: "+2 Police Wanted Stars" },
   { code: "PANZER", num: "9999", desc: "Spawn Rhino Tank" },
   { code: "COMEFLYWITHME", num: "7777", desc: "Spawn Sparrow Helicopter" },
+  { code: "OHDUDE", num: "1414", desc: "Spawn Armed Hunter Chopper" },
+  { code: "FLYINGWAYS", num: "1515", desc: "Spawn Skimmer Seaplane" },
+  { code: "ALOVELYDAY", num: "1212", desc: "Clear Sunny Weather" },
+  { code: "CATSANDDOGS", num: "1313", desc: "Tropical Thunder Storm" },
   { code: "SPEEDFREAK", num: "8888", desc: "Install Nitro Boost on Current Ride" },
   { code: "BIGBANG", num: "6666", desc: "Explode Nearby Vehicles" },
 ];

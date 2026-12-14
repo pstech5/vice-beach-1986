@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BARS, BOUNDS, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, GameSettings, HOSPITAL, MAP, MISSION_PADS, MissionKind, NR, P, POLICE_STATION, PROPERTIES, PropertyDef, ROADS, WEAPONS, WEAPON_ORDER, WeaponId, XL, ZL, clamp, districtName, isWater, pick, rnd, wrapAngle } from "./constants";
+import { AIRPORT, BARS, BOUNDS, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, DEFAULT_STATS, GANG_TURFS, GameSettings, GameStats, HOSPITAL, MAP, MISSION_PADS, MissionKind, NR, OUTFITS, P, POLICE_STATION, PROPERTIES, PropertyDef, ROADS, WARDROBE, WEAPONS, WEAPON_ORDER, WeaponId, WeatherKind, XL, ZL, clamp, districtName, isWater, pick, rnd, wrapAngle } from "./constants";
 import { buildWorld, World, AABB, Circle } from "./world";
 import { SPECS, VehSpec, VehMesh, buildVehicle, buildPed, makeRider, PedModel, PedLook } from "./models";
 import { GameAudio, STATIONS } from "./audio";
@@ -54,7 +54,14 @@ export interface HudState {
   isNearVehicle: boolean;
   touchAim: boolean;
   settings: GameSettings;
-  shopMode: "" | "garage" | "gunshop" | "cheat" | "map" | "property";
+  weather: WeatherKind;
+  outfitId: string;
+  ownedOutfits: Record<string, boolean>;
+  ownedTurfs: Record<string, boolean>;
+  stats: GameStats;
+  jobText: string;
+  canStartJob: string;
+  shopMode: "" | "garage" | "gunshop" | "cheat" | "map" | "property" | "wardrobe";
   pendingProp: PropertyDef | null;
   garageVeh: GarageVehInfo | null;
   nitroReady: boolean;
@@ -346,10 +353,35 @@ export class Game {
   private inMissionPad = false;
   private inPropPad = false;
   private barCd = 0;
+  private inWardrobe = false;
   private pendingProp: PropertyDef | null = null;
-  private shopMode: "" | "garage" | "gunshop" | "cheat" | "map" | "property" = "";
+  private shopMode: "" | "garage" | "gunshop" | "cheat" | "map" | "property" | "wardrobe" = "";
   private waypoint: { x: number; z: number } | null = null;
   private dayFactor = 0.85;
+  private weather: WeatherKind = "clear";
+  private weatherT = 85;
+  private lightningT = 7;
+  private rainMesh!: THREE.LineSegments;
+  private rainPos!: Float32Array;
+  private bustedT = 0;
+  private outfitId = "hawaiian";
+  private ownedOutfits: Record<string, boolean> = { hawaiian: true };
+  private ownedTurfs: Record<string, boolean> = {};
+  private turfIncomeT = 45;
+  private activeTurfId = "";
+  private turfEnemies: Ped[] = [];
+  private stats: GameStats = { ...DEFAULT_STATS };
+  private job = {
+    active: false,
+    kind: "" as "" | "taxi" | "vigilante" | "pizza",
+    stage: 0,
+    x: 0,
+    z: 0,
+    timer: 0,
+    streak: 0,
+    target: null as Ped | null,
+  };
+  private jobMarker!: THREE.Group;
 
   private camYaw = Math.PI / 2;
   private camPitch = 0.14;
@@ -456,6 +488,25 @@ export class Game {
     this.player.model.root.rotation.order = "YXZ";
     this.scene.add(this.player.model.root);
 
+    // Rain particle lines
+    const rainN = 320;
+    this.rainPos = new Float32Array(rainN * 6);
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute("position", new THREE.BufferAttribute(this.rainPos, 3));
+    this.rainMesh = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: "#b6e6ff", transparent: true, opacity: 0.55 }));
+    this.rainMesh.visible = false;
+    this.rainMesh.frustumCulled = false;
+    this.scene.add(this.rainMesh);
+
+    // Side job marker beacon
+    this.jobMarker = new THREE.Group();
+    const jmRing = new THREE.Mesh(new THREE.RingGeometry(2.8, 3.4, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffe93d", side: THREE.DoubleSide }));
+    const jmBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 24, 12, 1, true), new THREE.MeshBasicMaterial({ color: "#ffe93d", transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }));
+    jmBeam.position.y = 12;
+    this.jobMarker.add(jmRing, jmBeam);
+    this.jobMarker.visible = false;
+    this.scene.add(this.jobMarker);
+
     // particle pools
     const glow = TX.makeGlowTexture();
     for (let i = 0; i < 140; i++) {
@@ -527,6 +578,9 @@ export class Game {
     // parked VCPD cruisers outside Police Station
     this.spawnVehicle("police", POLICE_STATION.x - 10, POLICE_STATION.z + 8, Math.PI / 2);
     this.spawnVehicle("police", POLICE_STATION.x + 10, POLICE_STATION.z + 8, -Math.PI / 2);
+    // Airport Hunter Chopper & Skimmer Seaplane
+    this.spawnVehicle("hunter", AIRPORT.helipadX, AIRPORT.helipadZ, Math.PI / 2, "#3e4a34");
+    this.spawnVehicle("skimmer", AIRPORT.x, AIRPORT.z - 80, 0, "#f4f4f8");
     // initial traffic & pedestrians (NO Tank spawned anywhere — Tank is Cheat-only!)
     for (let i = 0; i < 26; i++) this.spawnTraffic(true);
     for (let i = 0; i < 55; i++) this.spawnWalker(true);
@@ -601,6 +655,50 @@ export class Game {
     this.emitHud();
   }
 
+  equipOutfit(id: string, silent = false) {
+    const out = OUTFITS.find((o) => o.id === id);
+    if (!out || !this.ownedOutfits[id]) return;
+    this.outfitId = id;
+    const pl = this.player;
+    const oldRoot = pl.model.root;
+    this.scene.remove(oldRoot);
+    pl.model = buildPed({
+      shirt: out.shirt,
+      shirt2: out.shirt2,
+      pants: out.pants,
+      skin: "#d89c78",
+      hair: out.hair,
+      cap: out.cap,
+    });
+    pl.model.root.rotation.order = "YXZ";
+    pl.model.root.position.set(pl.x, pl.y, pl.z);
+    pl.model.root.rotation.set(0, pl.h, 0);
+    if (!pl.swimming && !pl.inVeh) pl.model.setWeapon(pl.weapon);
+    else pl.model.root.visible = !pl.inVeh;
+    this.scene.add(pl.model.root);
+    if (!silent) {
+      this.audio.pickup();
+      this.say(`Equipped: ${out.name}`, 2.5);
+      this.emitHud();
+    }
+  }
+
+  buyOutfit(id: string) {
+    const out = OUTFITS.find((o) => o.id === id);
+    if (!out) return;
+    if (this.ownedOutfits[id]) {
+      this.equipOutfit(id);
+      return;
+    }
+    if (this.player.money < out.price) {
+      this.say(`Need $${out.price} for ${out.name}!`, 2.5);
+      return;
+    }
+    this.player.money -= out.price;
+    this.ownedOutfits[id] = true;
+    this.equipOutfit(id);
+    this.saveGame();
+  }
   resetKeybinds() {
     this.updateSettings({ keybinds: { ...DEFAULT_KEYBINDS } });
     this.say("Key bindings reset to defaults.", 2.5);
@@ -713,11 +811,11 @@ export class Game {
     }
     if (this.shopMode) return;
     if (act === "jump") {
-      this.pressed.add("Space");
+      this.pressed.add(this.settings.keybinds.jump);
     } else if (act === "vehicle") {
-      this.pressed.add("KeyF");
+      this.pressed.add(this.settings.keybinds.vehicle);
     } else if (act === "radio") {
-      this.pressed.add("KeyR");
+      this.pressed.add(this.settings.keybinds.radio);
     } else if (act === "toggleAim") {
       if (!this.player.inVeh && !this.player.swimming) this.touchAim = !this.touchAim;
       else this.touchAim = false;
@@ -764,6 +862,10 @@ export class Game {
       if (d.ownedWeapons) Object.assign(this.player.ownedWeapons, d.ownedWeapons);
       if (d.ammoMap) Object.assign(this.player.ammoMap, d.ammoMap);
       if (d.ownedProps) Object.assign(this.player.ownedProps, d.ownedProps);
+      if (d.ownedOutfits) Object.assign(this.ownedOutfits, d.ownedOutfits);
+      if (typeof d.outfitId === "string" && OUTFITS.some((o) => o.id === d.outfitId)) this.equipOutfit(d.outfitId, true);
+      if (d.ownedTurfs) Object.assign(this.ownedTurfs, d.ownedTurfs);
+      if (d.stats) Object.assign(this.stats, d.stats);
     } catch {
       // ignore corrupted save
     }
@@ -779,6 +881,10 @@ export class Game {
           ownedWeapons: this.player.ownedWeapons,
           ammoMap: this.player.ammoMap,
           ownedProps: this.player.ownedProps,
+          ownedOutfits: this.ownedOutfits,
+          outfitId: this.outfitId,
+          ownedTurfs: this.ownedTurfs,
+          stats: this.stats,
         })
       );
       this.say("Game Saved!", 3);
@@ -799,7 +905,10 @@ export class Game {
     this.player.ownedWeapons = { pistol: true, smg: false, ak47: false, sniper: false, rpg: false, katana: false, grenade: false };
     this.player.ammoMap = { pistol: WEAPONS.pistol.startAmmo, smg: 0, ak47: 0, sniper: 0, rpg: 0, katana: 1, grenade: 0 };
     this.player.weapon = "pistol";
-    this.player.model.setWeapon("pistol");
+    this.ownedOutfits = { hawaiian: true };
+    this.equipOutfit("hawaiian", true);
+    this.ownedTurfs = {};
+    this.stats = { ...DEFAULT_STATS };
     this.say("Save data reset!", 3);
     this.emitHud();
   }
@@ -1063,6 +1172,7 @@ export class Game {
     pl.hp = 0;
     pl.dead = true;
     pl.deadT = 0;
+    this.stats.wasted++;
     pl.vehAnim = null;
     this.zooming = false;
     this.scoped = false;
@@ -1383,6 +1493,12 @@ export class Game {
       aimX = q0x + ai.dx * (s2 + look);
       aimZ = q0z + ai.dz * (s2 + look);
       if (turning && s > -28) ts = Math.min(ts, cop ? 14 : 8);
+      if (!cop && !this.world.signalNSGreen && Math.abs(ai.dz) > 0 && s > -22 && s < -6) {
+        ts = 0; // Respect red traffic signal at intersections
+      }
+      if (!cop && this.world.signalNSGreen && Math.abs(ai.dx) > 0 && s > -22 && s < -6) {
+        ts = 0;
+      }
     }
 
     // steering
@@ -1523,6 +1639,50 @@ export class Game {
       return;
     }
 
+    if (spec.kind === "plane") {
+      // Skimmer Seaplane flight physics (takes off on runway or water)
+      const k = this.keys;
+      v.rotorSpeed += ((v.driver === "player" ? 1 : 0) - v.rotorSpeed) * Math.min(1, dt * 3);
+      if (thr > 0) vf += spec.accel * engAccelMul * thr * dt;
+      else if (thr < 0) vf -= 18 * dt;
+      else vf *= Math.exp(-0.4 * dt);
+      vf = clamp(vf, -6, spec.maxSpeed * engSpeedMul);
+      vl *= Math.exp(-3.2 * dt);
+      if (v.driver === "player" && this.started && !this.paused && !this.player.dead) {
+        const climb = k.has(kb.jump) || this.touchHeliUp ? 1 : 0;
+        const dive = k.has(kb.sprint) || k.has("ShiftRight") || this.touchHeliDown ? 1 : 0;
+        if (vf > 18 && climb) v.vy += 18 * dt;
+        else if (v.y > 0.2 && dive) v.vy -= 18 * dt;
+        else if (v.y > 0.2) v.vy += (vf > 22 ? 0 : -8) * dt;
+        else v.vy = 0;
+      } else if (v.y > 0) {
+        v.vy -= 9 * dt;
+      }
+      v.vy = clamp(v.vy, -18, 18);
+      v.y += v.vy * dt;
+      if (v.y <= 0) {
+        v.y = 0;
+        v.vy = 0;
+      } else if (v.y > 105) {
+        v.y = 105;
+        v.vy = Math.min(0, v.vy);
+      }
+      v.yawRate += (v.str * (v.y > 0.4 ? 1.25 : 0.85) - v.yawRate) * Math.min(1, dt * 5);
+      v.h += v.yawRate * dt;
+      const nfx = Math.sin(v.h),
+        nfz = Math.cos(v.h);
+      const nrx = -nfz,
+        nrz = nfx;
+      v.vx = nfx * vf + nrx * vl;
+      v.vz = nfz * vf + nrz * vl;
+      v.x += v.vx * dt;
+      v.z += v.vz * dt;
+      v.vf = vf;
+      v.vl = vl;
+      v.pitch += (clamp(-v.vy * 0.025, -0.3, 0.3) - v.pitch) * Math.min(1, dt * 5);
+      return;
+    }
+
     const watercraft = spec.kind === "jetski" || spec.kind === "boat";
     const max = (watercraft && !isWater(v.x, v.z) ? 7 : spec.maxSpeed * engSpeedMul) * (boost ? 1.32 : 1);
     const accel = spec.accel * engAccelMul * (boost ? 1.45 : 1);
@@ -1625,6 +1785,7 @@ export class Game {
             if (v.stuntAirT > 0.72 && v.driver === "player") {
               const bonus = Math.min(750, Math.round(v.stuntAirT * 260));
               this.player.money += bonus;
+              this.stats.stuntsDone++;
               this.showBanner("STUNT JUMP!", "passed", `+$${bonus}`, 2.5);
               this.audio.pickup();
             }
@@ -2379,7 +2540,10 @@ export class Game {
     p.vz = vz;
     p.timer = 0;
     this.audio.thud();
-    if (byPlayer && !p.hostile) this.addCrime(p.isCop ? 3 : 1);
+    if (byPlayer) {
+      this.stats.kills++;
+      if (!p.hostile) this.addCrime(p.isCop ? 3 : 1);
+    }
     if (p.isCop || p.hostile) this.addPickup("ammo", p.x, p.z, 30, false);
     else if (Math.random() < 0.75) this.addPickup("cash", p.x, p.z, Math.floor(rnd(15, 90)), false);
     // witnesses
@@ -2636,6 +2800,7 @@ export class Game {
 
   private completeMission(reward: number, title = "MISSION PASSED!") {
     this.player.money += reward;
+    this.stats.missionsDone++;
     this.obj.active = false;
     this.obj.wait = 3.0;
     this.obj.targets = [];
@@ -2867,7 +3032,7 @@ export class Game {
     }
   }
 
-  private openShop(mode: "garage" | "gunshop" | "cheat" | "map" | "property") {
+  private openShop(mode: "garage" | "gunshop" | "cheat" | "map" | "property" | "wardrobe") {
     this.shopMode = mode;
     this.paused = true;
     this.mouseDown = false;
@@ -2985,6 +3150,40 @@ export class Game {
       this.say("CHEAT ACTIVATED: Sparrow Helicopter Spawned!", 3.5);
       this.emitHud();
       return "Sparrow Helicopter spawned nearby! (SPACE Up, SHIFT Down)";
+    }
+    if (c === "OHDUDE" || c === "1414") {
+      const fx = Math.sin(pl.h),
+        fz = Math.cos(pl.h);
+      this.spawnVehicle("hunter", pl.x + fx * 7.5, pl.z + fz * 7.5, pl.h, "#3e4a34");
+      this.audio.pickup();
+      this.say("CHEAT ACTIVATED: Hunter Apache Spawned!", 3.5);
+      this.emitHud();
+      return "Hunter Attack Chopper spawned! Left Click fires rockets!";
+    }
+    if (c === "FLYINGWAYS" || c === "1515") {
+      const fx = Math.sin(pl.h),
+        fz = Math.cos(pl.h);
+      this.spawnVehicle("skimmer", pl.x + fx * 8, pl.z + fz * 8, pl.h, "#f4f4f8");
+      this.audio.pickup();
+      this.say("CHEAT ACTIVATED: Skimmer Seaplane Spawned!", 3.5);
+      this.emitHud();
+      return "Skimmer Seaplane spawned! Accelerate & press SPACE to fly!";
+    }
+    if (c === "ALOVELYDAY" || c === "1212") {
+      this.weather = "clear";
+      this.weatherT = 120;
+      this.audio.pickup();
+      this.say("CHEAT ACTIVATED: Clear Sunny Sky!", 3);
+      this.emitHud();
+      return "Weather set to Clear Sunny!";
+    }
+    if (c === "CATSANDDOGS" || c === "1313") {
+      this.weather = "storm";
+      this.weatherT = 120;
+      this.audio.thunder();
+      this.say("CHEAT ACTIVATED: Tropical Storm!", 3);
+      this.emitHud();
+      return "Weather set to Tropical Storm!";
     }
     if (c === "SPEEDFREAK" || c === "8888") {
       if (!pl.inVeh) return "Get inside a vehicle first for Nitro Boost!";
@@ -3251,6 +3450,7 @@ export class Game {
     }
     const jacked = v.driver === "npc" || v.driver === "cop";
     if (jacked) {
+      this.stats.carsStolen++;
       v.ai = null;
       v.thr = 0;
       v.str = 0;
@@ -3624,7 +3824,14 @@ export class Game {
           this.shake = Math.max(this.shake, 0.45);
           v.vx -= Math.sin(tYaw) * 2.5;
           v.vz -= Math.cos(tYaw) * 2.5;
-        } else if (v.spec.kind !== "heli") {
+        } else if (v.spec.kind === "heli" && v.spec.armed) {
+          pl.cd = 0.28;
+          const dx = Math.sin(v.h),
+            dy = -0.18,
+            dz = Math.cos(v.h);
+          this.spawnRocket(v.x + dx * 3.2, v.y + 1.0, v.z + dz * 3.2, dx, dy, dz, 78, 1.0);
+          this.audio.shot(0.8, "rpg");
+        } else if (v.spec.kind !== "heli" && v.spec.kind !== "plane") {
           const driveByGun: WeaponId | null =
             pl.ownedWeapons.smg && pl.ammoMap.smg > 0 ? "smg" : pl.ammoMap.pistol > 0 ? "pistol" : null;
           if (driveByGun) {
@@ -4316,6 +4523,278 @@ export class Game {
         this.say(`${HOSPITAL.name}: Health fully restored!`, 3);
       }
     }
+    const nearW = Math.hypot(pl.x - WARDROBE.x, pl.z - WARDROBE.z) < 3.2;
+    if (nearW && !this.inWardrobe) {
+      this.inWardrobe = true;
+      this.openShop("wardrobe");
+    } else if (!nearW) {
+      this.inWardrobe = false;
+    }
+  }
+
+  toggleSideJob() {
+    const pl = this.player;
+    const v = pl.inVeh;
+    if (this.job.active) {
+      this.job.active = false;
+      this.jobMarker.visible = false;
+      this.say("Side Job cancelled.", 2.5);
+      this.emitHud();
+      return;
+    }
+    if (!v) return;
+    if (v.spec.taxi) {
+      this.job.kind = "taxi";
+      this.job.streak = 0;
+      this.startNextJobStep();
+      this.say("Taxi Driver Job started! Pick up the fare.", 3.5);
+    } else if (v.spec.police || v.spec.kind === "tank") {
+      this.job.kind = "vigilante";
+      this.job.streak = 0;
+      this.startNextJobStep();
+      this.say("Vigilante Mission started! Eliminate the suspect.", 3.5);
+    } else if (v.spec.kind === "bike") {
+      this.job.kind = "pizza";
+      this.job.streak = 0;
+      this.startNextJobStep();
+      this.say("Pizza Express Job started! Deliver before time runs out!", 3.5);
+    }
+  }
+
+  private startNextJobStep() {
+    const [rx, rz] = this.pickRoadSpot(75, 220);
+    this.job.active = true;
+    this.job.stage = 0;
+    this.job.x = rx;
+    this.job.z = rz;
+    this.job.timer = 55;
+    this.jobMarker.position.set(rx, 0.2, rz);
+    this.jobMarker.visible = true;
+    if (this.job.kind === "vigilante") {
+      const crim = this.spawnPed(rx, rz, false);
+      crim.model.setWeapon("pistol");
+      crim.hostile = true;
+      crim.state = "chase";
+      crim.hp = 120;
+      this.job.target = crim;
+    } else {
+      this.job.target = null;
+    }
+  }
+
+  private updateSideJob(dt: number) {
+    if (!this.job.active) return;
+    const pl = this.player;
+    if (pl.dead || !pl.inVeh) {
+      this.job.active = false;
+      this.jobMarker.visible = false;
+      return;
+    }
+    this.jobMarker.rotation.y += dt * 1.4;
+    this.job.timer -= dt;
+    if (this.job.timer <= 0) {
+      this.job.active = false;
+      this.jobMarker.visible = false;
+      this.showBanner("JOB FAILED", "wasted", "Time expired!", 2.5);
+      return;
+    }
+    if (this.job.kind === "vigilante") {
+      const tg = this.job.target;
+      if (!tg || tg.state === "dead" || tg.gone) {
+        this.job.streak++;
+        const reward = 200 + this.job.streak * 100;
+        pl.money += reward;
+        this.stats.jobsDone++;
+        this.audio.pickup();
+        this.showBanner("SUSPECT ELIMINATED!", "passed", `+$${reward}`, 2.5);
+        this.startNextJobStep();
+        return;
+      }
+      this.job.x = tg.x;
+      this.job.z = tg.z;
+      this.jobMarker.position.set(tg.x, 0.2, tg.z);
+    } else {
+      const d = Math.hypot(pl.x - this.job.x, pl.z - this.job.z);
+      if (d < 6.5) {
+        if (this.job.kind === "taxi" && this.job.stage === 0) {
+          this.job.stage = 1;
+          const [dx, dz] = this.pickRoadSpot(90, 240);
+          this.job.x = dx;
+          this.job.z = dz;
+          this.job.timer = 60;
+          this.jobMarker.position.set(dx, 0.2, dz);
+          this.audio.pickup();
+          this.say("Passenger picked up! Drive to drop-off!", 3);
+        } else {
+          this.job.streak++;
+          const reward = (this.job.kind === "taxi" ? 180 : 160) + this.job.streak * 40;
+          pl.money += reward;
+          this.stats.jobsDone++;
+          this.audio.pickup();
+          this.showBanner(this.job.kind === "taxi" ? "FARE COMPLETE!" : "PIZZA DELIVERED!", "passed", `+$${reward}`, 2.5);
+          this.startNextJobStep();
+        }
+      }
+    }
+  }
+
+  private updateWeather(dt: number) {
+    this.weatherT -= dt;
+    if (this.weatherT <= 0) {
+      this.weatherT = rnd(70, 120);
+      const r = Math.random();
+      this.weather = r < 0.62 ? "clear" : r < 0.85 ? "rain" : "storm";
+    }
+    const raining = this.weather === "rain" || this.weather === "storm";
+    this.rainMesh.visible = raining;
+    if (raining) {
+      const cx = this.camera.position.x,
+        cy = this.camera.position.y,
+        cz = this.camera.position.z;
+      const arr = this.rainPos;
+      for (let i = 0; i < arr.length; i += 6) {
+        if (arr[i + 1] <= 0 || Math.abs(arr[i] - cx) > 38 || Math.abs(arr[i + 2] - cz) > 38) {
+          const rx = cx + rnd(-34, 34);
+          const rz = cz + rnd(-34, 34);
+          const ry = Math.max(4, cy + rnd(8, 26));
+          arr[i] = rx;
+          arr[i + 1] = ry;
+          arr[i + 2] = rz;
+          arr[i + 3] = rx - 0.12;
+          arr[i + 4] = ry - 1.3;
+          arr[i + 5] = rz - 0.08;
+        } else {
+          const dy = 34 * dt;
+          arr[i + 1] -= dy;
+          arr[i + 4] -= dy;
+        }
+      }
+      this.rainMesh.geometry.attributes.position.needsUpdate = true;
+    }
+    if (this.weather === "storm") {
+      this.lightningT -= dt;
+      if (this.lightningT <= 0) {
+        this.lightningT = rnd(7, 16);
+        this.flashLight.position.set(this.player.x, 45, this.player.z);
+        this.flashLight.color.set("#d8f0ff");
+        this.flashLight.intensity = 28;
+        this.flashT = 0.14;
+        this.audio.thunder();
+      }
+    }
+  }
+
+  private updateHydrants(dt: number) {
+    const pl = this.player;
+    for (const h of this.world.hydrants) {
+      if (!h.broken) {
+        let hit = !pl.inVeh && Math.hypot(pl.x - h.x, pl.z - h.z) < 0.85 && Math.hypot(pl.vx, pl.vz) > 4;
+        if (!hit) {
+          for (const v of this.vehicles) {
+            if (!v.wreck && Math.hypot(v.x - h.x, v.z - h.z) < 2.2) {
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (hit) {
+          h.broken = true;
+          h.sprayT = 6.5;
+          h.mesh.visible = false;
+          this.audio.splash(0.6);
+        }
+      } else if (h.sprayT > 0) {
+        h.sprayT -= dt;
+        if (Math.random() < dt * 45) {
+          this.emit(this.smoke, h.x + rnd(-0.2, 0.2), 0.3, h.z + rnd(-0.2, 0.2), rnd(-1.5, 1.5), rnd(7, 11), rnd(-1.5, 1.5), 0.55, 0.45, 1.6, 0.65, "#cff5ff");
+        }
+      }
+    }
+  }
+
+  private updateTurfs(dt: number) {
+    const ownedCount = Object.values(this.ownedTurfs).filter(Boolean).length;
+    if (ownedCount > 0) {
+      this.turfIncomeT -= dt;
+      if (this.turfIncomeT <= 0) {
+        this.turfIncomeT = 45;
+        const inc = ownedCount * 200;
+        this.player.money += inc;
+        this.audio.pickup();
+        this.say(`Gang Turf Income: +$${inc} (${ownedCount} turfs)`, 3.5);
+      }
+    }
+    const pl = this.player;
+    if (pl.dead) return;
+    if (this.activeTurfId) {
+      const alive = this.turfEnemies.filter((p) => p.state !== "dead" && !p.gone);
+      if (alive.length === 0) {
+        const gt = GANG_TURFS.find((t) => t.id === this.activeTurfId);
+        this.ownedTurfs[this.activeTurfId] = true;
+        this.activeTurfId = "";
+        this.turfEnemies = [];
+        this.player.money += 600;
+        this.saveGame();
+        this.audio.stinger(true);
+        this.showBanner("TURF CAPTURED!", "passed", `${gt?.name ?? "District"} · +$600`, 3.5);
+      }
+      return;
+    }
+    for (const gt of GANG_TURFS) {
+      if (this.ownedTurfs[gt.id]) continue;
+      if (Math.hypot(pl.x - gt.x, pl.z - gt.z) < gt.r * 0.72) {
+        this.activeTurfId = gt.id;
+        this.turfEnemies = [];
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2;
+          const gp = this.spawnPed(gt.x + Math.cos(a) * 14, gt.z + Math.sin(a) * 14, false);
+          gp.model.setWeapon("smg");
+          gp.hostile = true;
+          gp.state = "chase";
+          gp.hp = 85;
+          this.turfEnemies.push(gp);
+        }
+        this.say(`Turf War! Eliminate ${gt.gang} to capture ${gt.name}!`, 4);
+        break;
+      }
+    }
+  }
+
+  private updateBusted(dt: number) {
+    const pl = this.player;
+    if (pl.dead || this.wanted <= 0) {
+      this.bustedT = 0;
+      return;
+    }
+    const slowOrFoot = !pl.inVeh || Math.abs(pl.inVeh.vf) < 2.2;
+    let copNear = false;
+    if (slowOrFoot) {
+      for (const p of this.peds) {
+        if (p.isCop && p.state !== "dead" && Math.hypot(p.x - pl.x, p.z - pl.z) < 3.4) {
+          copNear = true;
+          break;
+        }
+      }
+    }
+    if (copNear && !this.mouseDown && !this.touchFire) {
+      this.bustedT += dt;
+      if (this.bustedT >= 2.2) {
+        this.bustedT = 0;
+        this.stats.busted++;
+        if (pl.inVeh) this.exitVehicle(true);
+        this.clearWanted();
+        const fine = Math.min(pl.money, Math.max(100, Math.floor(pl.money * 0.1)));
+        pl.money = Math.max(0, pl.money - fine);
+        pl.x = POLICE_STATION.x;
+        pl.z = POLICE_STATION.z + 6;
+        pl.y = 0;
+        pl.vx = pl.vy = pl.vz = 0;
+        this.showBanner("BUSTED!", "wasted", fine > 0 ? `-$${fine} Bail` : "Released", 3.5);
+        this.audio.stinger(false);
+      }
+    } else {
+      this.bustedT = Math.max(0, this.bustedT - dt * 2);
+    }
   }
 
   private drawRadar() {
@@ -4423,6 +4902,14 @@ export class Game {
     for (const bar of BARS) drawBadge(bar.x, bar.z, "#b57bff", "#fff", "B", "text");
     drawBadge(POLICE_STATION.x, POLICE_STATION.z, "#2060ff", "#fff", "P", "text");
     drawBadge(HOSPITAL.x, HOSPITAL.z, "#ffffff", "#e8203a", "+", "text");
+    drawBadge(WARDROBE.x, WARDROBE.z, "#2ff3ff", "#000", "W", "text");
+    drawBadge(AIRPORT.x, AIRPORT.z, "#4a5068", "#fff", "✈", "text");
+    for (const gt of GANG_TURFS) {
+      drawBadge(gt.x, gt.z, this.ownedTurfs[gt.id] ? "#2ec95c" : gt.color, "#000", "G", "text");
+    }
+    if (this.job.active) {
+      dot(this.job.x, this.job.z, "#ffe93d", 6, true);
+    }
     drawBadge(this.world.helipad.x, this.world.helipad.z, "#304060", "#ffe93d", "H", "text");
     for (const pr of PROPERTIES) {
       drawBadge(pr.x, pr.z, pl.ownedProps[pr.id] ? "#2ec95c" : "#7dff6b", "#000", "", "house");
@@ -4513,6 +5000,16 @@ export class Game {
       }
     }
     const nearVeh = !v && !pl.vehAnim && !!this.nearestVehicle(pl.swimming ? 5.0 : 4.2);
+    if (this.wanted > this.stats.maxWanted) this.stats.maxWanted = this.wanted;
+    const canStartJob = !v ? "" : v.spec.taxi ? "TAXI" : v.spec.police || v.spec.kind === "tank" ? "VIGILANTE" : v.spec.kind === "bike" ? "PIZZA" : "";
+    const jd = this.job.active ? Math.round(Math.hypot(this.job.x - pl.x, this.job.z - pl.z)) : 0;
+    const jobText = !this.job.active
+      ? ""
+      : this.job.kind === "taxi"
+        ? `Taxi ${this.job.stage === 0 ? "Pickup" : "Drop-off"}: ${jd}m · ${Math.ceil(this.job.timer)}s`
+        : this.job.kind === "vigilante"
+          ? `Vigilante Target: ${jd}m · ${Math.ceil(this.job.timer)}s`
+          : `Pizza Delivery: ${jd}m · ${Math.ceil(this.job.timer)}s`;
     this.onHud({
       money: pl.money,
       health: Math.max(0, Math.round(pl.hp)),
@@ -4537,6 +5034,13 @@ export class Game {
       isNearVehicle: nearVeh,
       touchAim: this.touchAim,
       settings: { ...this.settings, keybinds: { ...this.settings.keybinds } },
+      weather: this.weather,
+      outfitId: this.outfitId,
+      ownedOutfits: { ...this.ownedOutfits },
+      ownedTurfs: { ...this.ownedTurfs },
+      stats: { ...this.stats },
+      jobText,
+      canStartJob,
       shopMode: this.shopMode,
       pendingProp: this.pendingProp,
       garageVeh: v
@@ -4604,6 +5108,9 @@ export class Game {
       if (this.shopMode === "map") this.closeShop();
       else if (!this.paused && !this.shopMode) this.openShop("map");
     }
+    if (this.started && this.pressed.has(kb.jobKey) && !this.paused && !this.shopMode) {
+      this.toggleSideJob();
+    }
     if (!this.paused) {
       this.t += dt;
       if (this.started) {
@@ -4670,6 +5177,12 @@ export class Game {
       this.updateGunShop();
       this.updateProperties();
       this.updateLandmarks(frameDt);
+      this.updateWeather(frameDt);
+      this.updateHydrants(frameDt);
+      this.updateSideJob(frameDt);
+      this.updateTurfs(frameDt);
+      this.updateBusted(frameDt);
+      this.stats.playTimeSec += frameDt;
       this.manage(frameDt);
     }
   }

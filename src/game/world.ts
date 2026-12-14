@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { BARS, CITY, HOSPITAL, MAP, MISSION_PADS, NR, P, POLICE_STATION, PROPERTIES, ROADS, XL, ZL, mulberry32, shoreX } from "./constants";
+import { AIRPORT, BARS, CITY, GANG_TURFS, HOSPITAL, MAP, MISSION_PADS, NR, P, POLICE_STATION, PROPERTIES, ROADS, WARDROBE, XL, ZL, mulberry32, shoreX } from "./constants";
 import * as TX from "./textures";
 
 export interface AABB {
@@ -84,12 +84,22 @@ export interface Ramp {
   h: number;
 }
 
+export interface Hydrant {
+  x: number;
+  z: number;
+  broken: boolean;
+  sprayT: number;
+  mesh: THREE.Group;
+}
+
 export interface World {
   grid: StaticGrid;
   payNSpray: { x: number; z: number; r: number };
   gunShop: { x: number; z: number; r: number };
   helipad: { x: number; z: number };
   ramps: Ramp[];
+  hydrants: Hydrant[];
+  signalNSGreen: boolean;
   rampHeight(x: number, z: number): { y: number; slope: number; dirX: number; dirZ: number } | null;
   mapCanvas: HTMLCanvasElement;
   heartSpots: [number, number][];
@@ -1029,8 +1039,88 @@ export function buildWorld(scene: THREE.Scene): World {
     const spH = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex("+", "#ffffff", "#e8203a"), transparent: true, depthWrite: false }));
     spH.position.set(HOSPITAL.x, 2.5, HOSPITAL.z);
     spH.scale.set(2.0, 2.0, 1);
-    scene.add(spP, spH);
-    floatIcons.push(spP, spH);
+    const spW = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex("W", "#2ff3ff", "#000"), transparent: true, depthWrite: false }));
+    spW.position.set(WARDROBE.x, 2.5, WARDROBE.z);
+    spW.scale.set(2.0, 2.0, 1);
+    const wDisc = new THREE.Mesh(new THREE.CircleGeometry(3.0, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#2ff3ff", transparent: true, opacity: 0.4, depthWrite: false }));
+    wDisc.position.set(WARDROBE.x, 0.25, WARDROBE.z);
+    scene.add(spP, spH, spW, wDisc);
+    floatIcons.push(spP, spH, spW);
+  }
+
+  /* ---------- Vice International Airport (West Mainland) ---------- */
+  {
+    const rwy = new THREE.Mesh(new THREE.PlaneGeometry(AIRPORT.runwayW, AIRPORT.runwayLen).rotateX(-Math.PI / 2), lambert("#252530"));
+    rwy.position.set(AIRPORT.x, 0.04, AIRPORT.z);
+    rwy.receiveShadow = true;
+    scene.add(rwy);
+    for (let z = AIRPORT.z - 150; z <= AIRPORT.z + 150; z += 22) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 10).rotateX(-Math.PI / 2), basic("#f2f4f8"));
+      dash.position.set(AIRPORT.x, 0.05, z);
+      scene.add(dash);
+    }
+    // Control tower & Hangar
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(10, 24, 10), lambert("#d9e4f5"));
+    tower.position.set(-370, 12, -105);
+    tower.castShadow = true;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(13, 4.5, 13), basic("#2ff3ff"));
+    cab.position.set(-370, 25.5, -105);
+    const hangar = new THREE.Mesh(new THREE.BoxGeometry(24, 10, 32), lambert("#6b748a"));
+    hangar.position.set(-370, 5, 115);
+    hangar.castShadow = true;
+    scene.add(tower, cab, hangar);
+    grid.addAABB({ x0: -375, x1: -365, z0: -110, z1: -100, h: 28 });
+    grid.addAABB({ x0: -382, x1: -358, z0: 99, z1: 131, h: 10 });
+    // Airport Helipad
+    const apad = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9, 0.3, 24), lambert("#353644"));
+    apad.position.set(AIRPORT.helipadX, 0.15, AIRPORT.helipadZ);
+    const aring = new THREE.Mesh(new THREE.RingGeometry(7.2, 8.2, 32).rotateX(-Math.PI / 2), basic("#2ff3ff"));
+    aring.position.set(AIRPORT.helipadX, 0.32, AIRPORT.helipadZ);
+    scene.add(apad, aring);
+  }
+
+  /* ---------- working traffic signals & destructible fire hydrants ---------- */
+  const sigLights: { nsG: THREE.MeshBasicMaterial; nsR: THREE.MeshBasicMaterial; ewG: THREE.MeshBasicMaterial; ewR: THREE.MeshBasicMaterial }[] = [];
+  for (const [sx, sz] of [
+    [-40, 0],
+    [40, 0],
+    [120, 0],
+    [40, -120],
+  ]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 5.5, 6), lambert("#2c2e38"));
+    pole.position.set(sx + 10.5, 2.75, sz + 10.5);
+    const nsG = new THREE.MeshBasicMaterial({ color: "#30ff60" });
+    const nsR = new THREE.MeshBasicMaterial({ color: "#330808" });
+    const ewG = new THREE.MeshBasicMaterial({ color: "#083312" });
+    const ewR = new THREE.MeshBasicMaterial({ color: "#ff2838" });
+    const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), nsG);
+    b1.position.set(sx + 10.5, 5.1, sz + 10.5);
+    const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), nsR);
+    b2.position.set(sx + 10.5, 4.5, sz + 10.5);
+    scene.add(pole, b1, b2);
+    sigLights.push({ nsG, nsR, ewG, ewR });
+  }
+
+  const hydrants: Hydrant[] = [];
+  for (const [hx, hz] of [
+    [51, 22],
+    [131, -22],
+    [211, 22],
+    [-29, 22],
+    [-109, -22],
+    [51, -98],
+    [131, 98],
+    [-189, 22],
+  ]) {
+    const hm = new THREE.Group();
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.85, 8), lambert("#e8203a"));
+    cyl.position.y = 0.42;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), lambert("#d8dce6"));
+    cap.position.y = 0.85;
+    hm.add(cyl, cap);
+    hm.position.set(hx, 0.15, hz);
+    scene.add(hm);
+    hydrants.push({ x: hx, z: hz, broken: false, sprayT: 0, mesh: hm });
   }
 
   /* ---------- distant decorative cruise boats ---------- */
@@ -1144,6 +1234,27 @@ export function buildWorld(scene: THREE.Scene): World {
       g.fillRect(X(-108), Z(ROADS[i] - 11), 56, 2);
       g.fillRect(X(-108), Z(ROADS[i] + 9), 56, 2);
     }
+    // Vice International Airport Runway
+    g.fillStyle = "#1c1d26";
+    g.fillRect(X(AIRPORT.x - AIRPORT.runwayW / 2), Z(AIRPORT.z - AIRPORT.runwayLen / 2), AIRPORT.runwayW, AIRPORT.runwayLen);
+    g.strokeStyle = "#f2f4f8";
+    g.lineWidth = 2;
+    g.setLineDash([10, 10]);
+    g.beginPath();
+    g.moveTo(X(AIRPORT.x), Z(AIRPORT.z - AIRPORT.runwayLen / 2 + 12));
+    g.lineTo(X(AIRPORT.x), Z(AIRPORT.z + AIRPORT.runwayLen / 2 - 12));
+    g.stroke();
+    g.setLineDash([]);
+    // Gang Turf zones
+    for (const gt of GANG_TURFS) {
+      g.save();
+      g.strokeStyle = gt.color;
+      g.fillStyle = gt.color + "28";
+      g.lineWidth = 2;
+      g.fillRect(X(gt.x - gt.r), Z(gt.z - gt.r), gt.r * 2, gt.r * 2);
+      g.strokeRect(X(gt.x - gt.r), Z(gt.z - gt.r), gt.r * 2, gt.r * 2);
+      g.restore();
+    }
   }
 
   // hearts / armor spots
@@ -1154,17 +1265,26 @@ export function buildWorld(scene: THREE.Scene): World {
 
   const dayColor = new THREE.Color("#ffffff");
   const nightColor = new THREE.Color("#2a1d4f");
-  return {
+  const worldObj: World = {
     grid,
     payNSpray,
     gunShop,
     helipad,
     ramps,
+    hydrants,
+    signalNSGreen: true,
     rampHeight,
     mapCanvas,
     heartSpots,
     armorSpots,
     update(t, dt, camPos, dayFactor = 0.85) {
+      worldObj.signalNSGreen = Math.floor(t / 11) % 2 === 0;
+      const gCol = worldObj.signalNSGreen ? "#30ff60" : "#0a2a12";
+      const rCol = worldObj.signalNSGreen ? "#2a0808" : "#ff2838";
+      for (const s of sigLights) {
+        s.nsG.color.set(gCol);
+        s.nsR.color.set(rCol);
+      }
       skyGroup.position.copy(camPos);
       (sky.material as THREE.MeshBasicMaterial).color.copy(nightColor).lerp(dayColor, dayFactor);
       (sun.material as THREE.SpriteMaterial).opacity = Math.max(0.15, dayFactor);
@@ -1192,4 +1312,5 @@ export function buildWorld(scene: THREE.Scene): World {
       void CITY;
     },
   };
+  return worldObj;
 }
