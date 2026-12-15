@@ -244,6 +244,7 @@ export const CHEAT_LIST: CheatInfo[] = [
   { code: "LEAVEMEALONE", num: "0000", desc: "Clear Police Wanted Level" },
   { code: "YOUWONTTAKEMEALIVE", num: "5555", desc: "+2 Police Wanted Stars" },
   { code: "PANZER", num: "9999", desc: "Spawn Rhino Tank" },
+  { code: "BENZ", num: "1616", desc: "Spawn Mercedes-Benz GLS 580" },
   { code: "COMEFLYWITHME", num: "7777", desc: "Spawn Sparrow Helicopter" },
   { code: "OHDUDE", num: "1414", desc: "Spawn Armed Hunter Chopper" },
   { code: "FLYINGWAYS", num: "1515", desc: "Spawn Skimmer Seaplane" },

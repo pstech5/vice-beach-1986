@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WeaponId } from "./constants";
 
 export interface VehSpec {
@@ -34,6 +35,7 @@ export const SPECS: Record<string, VehSpec> = {
   taxi: { key: "taxi", name: "Taxi", kind: "car", L: 5.0, W: 1.95, hb: 0.54, hc: 0.44, cabin: [-0.33, -0.23, 0.06, 0.2], maxSpeed: 34, accel: 16, steer: 0.5, grip: 6, mass: 1700, hp: 130, wheelbase: 3.0, colors: ["#ffd800"], traffic: 4, taxi: true },
   police: { key: "police", name: "Police Car", kind: "car", L: 5.0, W: 1.95, hb: 0.54, hc: 0.44, cabin: [-0.33, -0.23, 0.06, 0.2], maxSpeed: 42, accel: 22, steer: 0.52, grip: 7, mass: 1800, hp: 160, wheelbase: 3.0, colors: ["#15151f"], traffic: 0, police: true },
   burrito: { key: "burrito", name: "Burrito", kind: "car", L: 5.2, W: 2.1, hb: 0.88, hc: 0.82, cabin: [-0.47, -0.44, 0.18, 0.32], maxSpeed: 29, accel: 12, steer: 0.45, grip: 5.5, mass: 2400, hp: 170, wheelbase: 3.2, colors: ["#f4f4f4", "#ff9fc4", "#9fe8d2", "#ffe27a"], traffic: 4, van: true },
+  gls580: { key: "gls580", name: "Mercedes-Benz GLS 580", kind: "car", L: 5.25, W: 2.17, hb: 0.72, hc: 0.56, cabin: [-0.36, -0.26, 0.1, 0.24], maxSpeed: 46, accel: 25, steer: 0.54, grip: 7.4, mass: 2250, hp: 190, wheelbase: 3.15, colors: ["#f4f4f8", "#181a22", "#ff3fa4", "#2ff3ff", "#203b74"], traffic: 2 },
   pcj: { key: "pcj", name: "PCJ-600", kind: "bike", L: 2.1, W: 0.7, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 50, accel: 30, steer: 0.7, grip: 5.5, mass: 250, hp: 60, wheelbase: 1.5, colors: ["#e8203a", "#2ff3ff", "#ff3fa4", "#f4f4f4", "#ffd23a"], traffic: 3 },
   freeway: { key: "freeway", name: "Freeway", kind: "bike", L: 2.3, W: 0.7, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 41, accel: 22, steer: 0.65, grip: 5, mass: 300, hp: 70, wheelbase: 1.7, colors: ["#222233", "#8a2be2", "#ff7a2b", "#27c9c0"], traffic: 2 },
   jetski: { key: "jetski", name: "Sea Shark", kind: "jetski", L: 2.85, W: 1.05, hb: 0, hc: 0, cabin: [0, 0, 0, 0], maxSpeed: 44, accel: 28, steer: 0.75, grip: 3.8, mass: 320, hp: 95, wheelbase: 1.85, colors: ["#ff3fa4", "#2ff3ff", "#ffe93d", "#ff6b2b", "#f4f4f4"], traffic: 0 },
@@ -333,6 +335,24 @@ const WHEEL_BARREL_GEO = shared(new THREE.CylinderGeometry(0.24, 0.24, 0.32, 14)
 const WHEEL_HUB_GEO = shared(new THREE.CylinderGeometry(0.08, 0.08, 0.34, 10).rotateZ(Math.PI / 2));
 const WHEEL_SPOKE_GEO = shared(new THREE.BoxGeometry(0.33, 0.055, 0.42));
 
+let glsCache: Promise<THREE.Group> | null = null;
+function loadGlsTemplate(): Promise<THREE.Group> {
+  if (!glsCache) {
+    const loader = new GLTFLoader();
+    glsCache = loader.loadAsync("./models/gls580.glb").then((gltf) => {
+      gltf.scene.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          const m = o as THREE.Mesh;
+          m.geometry.userData.shared = true;
+          m.castShadow = true;
+        }
+      });
+      return gltf.scene;
+    });
+  }
+  return glsCache;
+}
+
 function buildCar(spec: VehSpec, color: string): VehMesh {
   const root = new THREE.Group();
   const tilt = new THREE.Group();
@@ -500,6 +520,31 @@ function buildCar(spec: VehSpec, color: string): VehMesh {
   root.add(underglow);
 
   const out: VehMesh = { root, tilt, paint: [paint], steerGroups, spinners, brake, head, doorL, underglow };
+  if (spec.key === "gls580") {
+    void loadGlsTemplate()
+      .then((tpl) => {
+        const clone = tpl.clone();
+        const interiorMat = lam("#1a1c24");
+        const trimMat = new THREE.MeshPhongMaterial({ color: "#13223b", shininess: 140, specular: "#ffffff" });
+        const underMat = lam("#14151a");
+        clone.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) {
+            const m = o as THREE.Mesh;
+            m.castShadow = true;
+            const nm = m.name || (Array.isArray(m.material) ? m.material[0]?.name : m.material?.name) || "";
+            if (nm.includes("Polar_White")) m.material = paint;
+            else if (nm.includes("Interior")) m.material = interiorMat;
+            else if (nm.includes("Color_M02")) m.material = trimMat;
+            else m.material = underMat;
+          }
+        });
+        for (const ch of tilt.children) ch.visible = false;
+        tilt.add(clone);
+      })
+      .catch(() => {
+        // fallback to procedural body if model fails to load
+      });
+  }
   if (spec.wing) {
     tilt.add(mesh(new THREE.BoxGeometry(W * 0.94, 0.06, 0.42), paint, 0, g + hb + 0.44, -L / 2 + 0.22));
     for (const s of [-1, 1]) {

@@ -562,6 +562,7 @@ export class Game {
     this.spawnVehicle("pcj", 272.5, 14, Math.PI, "#2ff3ff");
     this.spawnVehicle("cheetah", 272.2, -24, Math.PI, "#f4f4f4");
     this.spawnVehicle("freeway", 272.5, 26, Math.PI, "#8a2be2");
+    this.spawnVehicle("gls580", 272.2, 42, Math.PI, "#f4f4f8");
     this.spawnVehicle("taxi", 272.2, -44, Math.PI);
     // jet skis along the pier & ocean beach shoreline
     this.spawnVehicle("jetski", 442, 6.2, Math.PI / 2, "#ff3fa4");
@@ -3141,6 +3142,15 @@ export class Game {
       this.say("CHEAT ACTIVATED: Rhino Tank Spawned!", 4);
       this.emitHud();
       return "Rhino Tank spawned right ahead! Left Click fires cannon.";
+    }
+    if (c === "BENZ" || c === "1616") {
+      const fx = Math.sin(pl.h),
+        fz = Math.cos(pl.h);
+      this.spawnVehicle("gls580", pl.x + fx * 6.5, pl.z + fz * 6.5, pl.h, "#f4f4f8");
+      this.audio.pickup();
+      this.say("CHEAT ACTIVATED: Mercedes-Benz GLS 580 Spawned!", 3.5);
+      this.emitHud();
+      return "Mercedes-Benz GLS 580 spawned right ahead!";
     }
     if (c === "COMEFLYWITHME" || c === "7777") {
       const fx = Math.sin(pl.h),
