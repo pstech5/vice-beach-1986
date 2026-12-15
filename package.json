@@ -22,6 +22,9 @@
       "electron/**/*",
       "package.json"
     ],
+    "asarUnpack": [
+      "dist/models/**/*"
+    ],
     "win": {
       "target": [
         "portable"

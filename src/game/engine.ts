@@ -557,12 +557,12 @@ export class Game {
   /* ------------------------------------------------------------------ */
 
   private populateStart() {
-    // showroom row at start
-    this.spawnVehicle("infernus", 272.2, -4, Math.PI, "#ff3fa4");
-    this.spawnVehicle("pcj", 272.5, 14, Math.PI, "#2ff3ff");
-    this.spawnVehicle("cheetah", 272.2, -24, Math.PI, "#f4f4f4");
-    this.spawnVehicle("freeway", 272.5, 26, Math.PI, "#8a2be2");
-    this.spawnVehicle("gls580", 272.2, 42, Math.PI, "#f4f4f8");
+    // showroom row at start (Mercedes-Benz GLS 580 right in front of player!)
+    this.spawnVehicle("gls580", 272.2, 4, Math.PI, "#f4f4f8");
+    this.spawnVehicle("infernus", 272.2, -10, Math.PI, "#ff3fa4");
+    this.spawnVehicle("pcj", 272.5, 16, Math.PI, "#2ff3ff");
+    this.spawnVehicle("cheetah", 272.2, -26, Math.PI, "#f4f4f4");
+    this.spawnVehicle("freeway", 272.5, 28, Math.PI, "#8a2be2");
     this.spawnVehicle("taxi", 272.2, -44, Math.PI);
     // jet skis along the pier & ocean beach shoreline
     this.spawnVehicle("jetski", 442, 6.2, Math.PI / 2, "#ff3fa4");
